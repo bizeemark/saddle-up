@@ -155,7 +155,10 @@ package updates. Keep the setting on for when Pulp supports it.
 Workaround being tried: the RPM ships its own catalog (`appstreamcli compose` in %install,
 then `data/catalog-fixup.py` adds `<pkgname>saddle-up</pkgname>` and origin) as
 /usr/share/swcatalog/xml/saddle-up.xml plus cached icons, so Discover may list the
-installed app. Not confirmed in Discover yet; it can't help search before installing. When a
+installed app. **Confirmed on the laptop 2026-12-22 with 1.0.0-9:** Discover lists
+Saddle Up! (icon, summary) under Installed and in search. It appeared only after
+`pkcon refresh force` (PackageKit's own cache; also `appstreamcli refresh-cache --force`
+and restarting Discover). It still can't help search before installing. When a
 release is worth announcing, add a <release> entry there as well.
 
 **Version shown** (2026-12-22): More → **About Saddle Up!** and `saddle-up-cli --version`
