@@ -146,8 +146,8 @@ desktop is still on the install.sh copy.
 **AppStream** (2026-12-22): Discover didn't list Saddle Up (search, Installed) because the
 package had no AppStream metadata. Added `data/io.github.bizeemark.SaddleUp.metainfo.xml`
 (description, 4 screenshots from docs/screenshots via raw.githubusercontent, release 1.0.0;
-`appstreamcli validate` passes, also in %check), installed to /usr/share/metainfo. COPR also
-needs AppStream generation switched on in the project's settings (it was off). When a
+`appstreamcli validate` passes, also in %check), installed to /usr/share/metainfo. COPR's
+"Generate AppStream metadata" project setting is now on (switched on 2026-12-22). When a
 release is worth announcing, add a <release> entry there as well.
 
 Was still to do: (2) the user creates the COPR project `saddle-up` (Fedora account, then
