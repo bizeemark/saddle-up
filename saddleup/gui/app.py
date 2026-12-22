@@ -1593,6 +1593,9 @@ class MainWindow(QMainWindow):
         # Right: one connection
         self.header = QLabel()
         self.header.setTextFormat(Qt.TextFormat.RichText)
+        # Long lines (NFS options, Drive settings) wrap instead of widening the window
+        self.header.setWordWrap(True)
+        self.header.setMinimumWidth(1)
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Local folder", "Remote folder", "Options", "Status"])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
@@ -1735,7 +1738,9 @@ class MainWindow(QMainWindow):
                 else "mounts when opened, unmounts after 10 idle minutes")
         if conn.is_nfs:
             mode = (f"mounted by Linux when opened, stays mounted while {conn.host} can be "
-                    "reached; options " + (conn.details.get("options") or c.NFS_DEFAULT_OPTS))
+                    "reached; options "
+                    # A space after each comma, so the option list can wrap too
+                    + ", ".join((conn.details.get("options") or c.NFS_DEFAULT_OPTS).split(",")))
         extra = ("<br><i>These mounts were made by an earlier installer. Applying any change "
                  "moves them into this app's list.</i>" if conn.imported else "")
         if conn.is_drive:
