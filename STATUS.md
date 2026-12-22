@@ -235,6 +235,11 @@ the 5-hour usage limit). See BRIEF.md for the plan. **All five build steps are d
 - Icons on a real GNOME desktop (checked only offscreen with the Adwaita theme, light and
   dark): `saddleup/gui/icons.py` maps names Adwaita lacks to its equivalents and recolours
   its -symbolic icons to the text colour. KDE/Breeze is unchanged (exact names win).
+- On GNOME only (XDG_CURRENT_DESKTOP), the app and its askpass start Qt with the
+  xdg-desktop-portal platform theme so file dialogs are GNOME's picker; skipped when
+  QT_QPA_PLATFORMTHEME is set or the plugin is missing. Checked offscreen (plugin loads);
+  on real GNOME, check Add mount's folder picker, Import/Export, and that colours/dark
+  mode still look right.
 - install.sh / uninstall.sh (need root on Fedora). The Fedora package name
   `python3-pyside6` is assumed.
 - pkexec prompts, the KDE polkit prompt for Mount now/Unmount, ksshaskpass for key install.
