@@ -78,7 +78,10 @@ Next:
 1. FreeBSD step 3: a FreeBSD VM to try step 2 for real, then installing there
    (install.sh or a port/pkg: Python + PySide6 from pkg, polkit for pkexec, the app's
    askpass), and NFS through `mount_nfs` if wanted.
-2. Try the scheduled backups for real (README checklist 31-33).
+2. Try the scheduled backups for real: checklist 31 confirmed on the desktop
+   (2026-12-22: weekly, keep 3, no secrets, folder on an NFS share through a symlinked
+   path with a space; Back up now wrote the file and Last backup showed it). Still to
+   try: 32 (with secrets) and 33 (restore).
 
 **Scheduled backups (built 2026-12-22 on the dev VM, untested on real systems):**
 `saddleup/backup.py`, helper commands `backup-settings`, `backup-run`, `restore`, More →
