@@ -2,7 +2,7 @@
 
 *network drive mount manager*
 
-A KDE desktop app (and a terminal version, `saddle-up-cli`) for mounting folders with
+A desktop app for KDE Plasma and GNOME (and a terminal version, `saddle-up-cli`) for mounting folders with
 rclone: from other machines (another PC, a NAS, anything you can SSH into) over SFTP, from
 **SMB shares** and **WebDAV / Nextcloud**, and from **Google Drive**, **OneDrive**,
 **Dropbox**, **S3-compatible** storage and **Backblaze B2**. For SSH it does what
@@ -21,19 +21,36 @@ rclone: from other machines (another PC, a NAS, anything you can SSH into) over 
 - **More menu:** export and import connections (to set up another computer), let
   Flatpak apps use the mounts, and move the NAS installer's mounts in.
 - The same Wi-Fi-safe behaviour as the script: mounts start when opened, give up quickly
-  when the remote is unreachable, and switch off when you leave the network, so Dolphin
-  doesn't hang.
+  when the remote is unreachable, and switch off when you leave the network, so the file
+  manager (Dolphin, Files) doesn't hang.
 
 ![Main window](docs/screenshots/main-window.png)
 
 The app and the terminal installer use the same files, so a connection made with one can
 be changed with the other.
 
-## Install from COPR (Fedora; updates through Discover)
+## Desktops: KDE Plasma and GNOME
+
+Saddle Up is a Qt app, made on KDE Plasma, and works the same on GNOME:
+
+- **Plasma:** it fits in like any KDE app, with your Breeze colours, icons and fonts, KDE's
+  file dialogs, and `ksshaskpass` for SSH password prompts (the package brings it along
+  on Plasma; it can keep the password in KWallet).
+- **GNOME:** it uses GNOME's file picker (through xdg-desktop-portal), finds its icons in
+  GNOME's Adwaita theme (drawn in the text colour, so they show in dark mode too), and asks
+  for SSH passwords in its own small window, since GNOME has no askpass program. It still
+  looks like a Qt app rather than a GTK one.
+- **Both:** mounting and unmounting ask for your password through the desktop's own polkit
+  prompt, and Discover or GNOME Software lists the app and offers its updates.
+
+Other desktops should work too (the app's own password window covers SSH), but haven't
+been tried. Setting `QT_QPA_PLATFORMTHEME` yourself overrides the GNOME file-picker choice.
+
+## Install from COPR (Fedora; updates through Discover or GNOME Software)
 
 Saddle Up is packaged in the Fedora COPR repository `bizeemark/saddle-up`. Every push to
-`master` builds a new package, and Discover (or `dnf upgrade`) offers it like any other
-update.
+`master` builds a new package, and Discover, GNOME Software or `dnf upgrade` offers it like
+any other update.
 
 Regular Fedora:
 
@@ -47,7 +64,7 @@ sudo dnf install saddle-up
 
 On a machine with no desktop, install `saddle-up-cli` instead (no PySide6, no menu entry).
 
-Atomic Fedora / Kinoite (add the repo file, then layer the package):
+Atomic Fedora (Kinoite, Silverblue): add the repo file, then layer the package:
 
 ```bash
 sudo curl -fLo /etc/yum.repos.d/saddle-up.repo "https://copr.fedorainfracloud.org/coprs/bizeemark/saddle-up/repo/fedora-$(rpm -E %fedora)/bizeemark-saddle-up-fedora-$(rpm -E %fedora).repo"
@@ -57,7 +74,7 @@ sudo curl -fLo /etc/yum.repos.d/saddle-up.repo "https://copr.fedorainfracloud.or
 sudo rpm-ostree install --apply-live saddle-up
 ```
 
-After that its updates come with the system updates in Discover.
+After that its updates come with the system updates in Discover or GNOME Software.
 
 **Moving from an `install.sh` install:** run `sudo bash uninstall.sh` from the old folder
 first (connections and mounts stay), then install the package. `install.sh` refuses to
@@ -86,7 +103,7 @@ menu. You can also start it from a terminal with `saddle-up`.
 On a machine with no desktop, `sudo bash install.sh --cli-only` installs just
 `saddle-up-cli` (no PySide6, no menu entry).
 
-### From source: Atomic Fedora / Kinoite
+### From source: Atomic Fedora (Kinoite, Silverblue)
 
 The same command works:
 
@@ -106,7 +123,7 @@ because Atomic's `/usr` is read-only.
    - uses the host key you already trust, or shows you its fingerprints to confirm,
    - asks for your password once, to save the connection and create its SSH key,
    - adds the key on the remote, logging in with your usual SSH key, or asking for your
-     password or key passphrase in a KDE prompt.
+     password or key passphrase (KDE's prompt on Plasma, the app's own window elsewhere).
 2. **Add mount…:** browse the remote folders (double-click to open; single-click to select
    a subfolder). Check the "Will mount" line, pick the local folder, and choose read-only
    and how quickly new files should show up.
@@ -115,7 +132,7 @@ because Atomic's `/usr` is read-only.
 3. **Apply changes:** nothing changes until you click this. It asks for your password and
    sets all the mounts up together. Rows show "Not applied yet" until then.
 4. **Mount now / Unmount / Show log** work on the selected mount. Mount and unmount use
-   KDE's own password prompt, which remembers your password for a few minutes.
+   the desktop's own password prompt, which remembers your password for a few minutes.
 
 Rerun **Edit → Save and connect** if the remote ever stops accepting the key, for
 example after you've cleaned up its `authorized_keys`.

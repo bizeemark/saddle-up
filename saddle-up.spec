@@ -23,8 +23,9 @@ Requires:       %{name}-cli = %{version}-%{release}
 Requires:       python3-pyside6
 Requires:       polkit
 Requires:       hicolor-icon-theme
-# Preferred for SSH password prompts on KDE; elsewhere the app uses its own window
-Recommends:     ksshaskpass
+# Preferred for SSH password prompts on KDE; elsewhere the app uses its own window, so
+# don't pull KDE libraries onto GNOME
+Recommends:     (ksshaskpass if plasma-workspace)
 
 %description
 Saddle Up mounts folders from other machines and storage services as ordinary
