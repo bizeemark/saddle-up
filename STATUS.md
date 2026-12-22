@@ -1,6 +1,40 @@
 # Build status
 
-## Where we left off (2026-12-21, picking up next on the desktop)
+## Where we left off (2026-12-22, picking up next on the desktop)
+
+Built on the laptop today (all pushed, COPR builds green up to 1.0.0-21 or later):
+
+- **GNOME support:** the app's own SSH askpass (`saddle-up-askpass`), Adwaita icon
+  fallbacks with recoloured symbolic icons, GNOME's file picker via the
+  xdg-desktop-portal theme (GNOME only), README + package summary say Plasma and GNOME,
+  `Recommends: (ksshaskpass if plasma-workspace)`.
+- **More → Preferences:** default folder for new mounts (`~/.config/saddle-up/settings.json`),
+  created through the helper (`make-dir`) after asking. **Mount folder** box per connection
+  overrides it (kept on rename, cleared on remove, not exported).
+- **Mount systems (step 1 toward FreeBSD):** systemd moved behind `saddleup/mountsys.py` /
+  `systemd_mounts.py`; `tests/test_golden_systemd.py` pins Linux output byte for byte.
+- **Folder cleanup:** unticked checkbox on Remove connection and on Apply after Remove
+  mount deletes the empty folders above the mount folder (protected and kept folders
+  excepted, rmdir only); busy mount folders are retried and leftovers reported.
+
+Confirmed on the laptop (package): Test passes on `server` after the refactor; the
+Preferences folder (`/data`) and the Mount folder box work. A leftover empty
+`/data/projects` from a test connection there: `sudo rmdir /data/projects` (the bug that
+left it is fixed in the cleanup commit).
+
+Next, on the desktop:
+
+1. Move the desktop from install.sh to the COPR package (still pending): the old folder
+   is gone, so use `uninstall.sh` from GitHub raw, then the COPR repo file and
+   `dnf install saddle-up` (or `rpm-ostree install` if it's Atomic).
+2. Check the refactor there: Mount now / Unmount, Show log, apply a changed mount, the
+   status column (on Atomic this exercises the service-mode path).
+3. Try the folder cleanup for real: a throwaway mount in a new folder under a new parent,
+   then Remove mount → Apply with the box ticked, and Remove connection.
+4. Optional later: FreeBSD step 2 (an always-on rc.d mount system next to systemd). Before
+   any NetBSD plans, check whether `rclone mount` works there at all.
+
+## Earlier: where we left off (2026-12-21, picking up next on the desktop)
 
 Done and confirmed on the laptop: Saddle Up installed (old "rclone Mount Manager" install
 removed), icon showing, SSH connections working (devbox, server), folder browsing,
