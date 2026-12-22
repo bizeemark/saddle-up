@@ -151,7 +151,11 @@ package had no AppStream metadata. Added `data/io.github.bizeemark.SaddleUp.meta
 (packages.redhat.com/api/pulp-content/public-copr/...), and Pulp doesn't generate AppStream
 data yet (pulp/pulp_rpm#2432, open), so the repo has no appstream entry and Discover can't
 find Saddle Up before it's installed. Nothing to fix on our side; updates still arrive as
-package updates. Keep the setting on for when Pulp supports it. When a
+package updates. Keep the setting on for when Pulp supports it.
+Workaround being tried: the RPM ships its own catalog (`appstreamcli compose` in %install,
+then `data/catalog-fixup.py` adds `<pkgname>saddle-up</pkgname>` and origin) as
+/usr/share/swcatalog/xml/saddle-up.xml plus cached icons, so Discover may list the
+installed app. Not confirmed in Discover yet; it can't help search before installing. When a
 release is worth announcing, add a <release> entry there as well.
 
 **Version shown** (2026-12-22): More → **About Saddle Up!** and `saddle-up-cli --version`

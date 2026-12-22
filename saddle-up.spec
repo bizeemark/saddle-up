@@ -14,6 +14,7 @@ BuildArch:      noarch
 BuildRequires:  python3-devel
 BuildRequires:  desktop-file-utils
 BuildRequires:  appstream
+BuildRequires:  appstream-compose
 # For %%check: the tests use the real ssh-keygen and systemd-escape
 BuildRequires:  openssh-clients
 BuildRequires:  systemd
@@ -71,6 +72,13 @@ desktop-file-install --dir=%{buildroot}%{_datadir}/applications data/saddle-up.d
 # AppStream: Discover lists the app (search, Installed, screenshots) from this
 install -D -p -m 644 data/io.github.bizeemark.SaddleUp.metainfo.xml \
     %{buildroot}%{_datadir}/metainfo/io.github.bizeemark.SaddleUp.metainfo.xml
+# COPR's Pulp repos publish no AppStream catalog, so ship our own: Discover then
+# lists the installed app (Installed, updates with icon) by its package name
+appstreamcli compose --no-net --origin=saddle-up --result-root=%{buildroot} \
+    --components=io.github.bizeemark.SaddleUp %{buildroot}
+%{python3} data/catalog-fixup.py %{buildroot}%{_datadir}/swcatalog/xml/saddle-up.xml.gz \
+    %{buildroot}%{_datadir}/swcatalog/xml/saddle-up.xml saddle-up saddle-up
+rm %{buildroot}%{_datadir}/swcatalog/xml/saddle-up.xml.gz
 # The full version-release, for About and saddle-up-cli --version
 echo 'VERSION = "%{version}-%{release}"' > %{buildroot}%{appdir}/saddleup/_build.py
 %py_byte_compile %{python3} %{buildroot}%{appdir}/saddleup
@@ -78,6 +86,8 @@ echo 'VERSION = "%{version}-%{release}"' > %{buildroot}%{appdir}/saddleup/_build
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/saddle-up.desktop
 appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/io.github.bizeemark.SaddleUp.metainfo.xml
+appstreamcli validate --no-net %{buildroot}%{_datadir}/swcatalog/xml/saddle-up.xml
+grep -q '<pkgname>saddle-up</pkgname>' %{buildroot}%{_datadir}/swcatalog/xml/saddle-up.xml
 %{python3} -m unittest discover -s tests
 
 %files
@@ -88,6 +98,8 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/io.github.bizeem
 %{appdir}/saddleup/gui/__pycache__/app.*
 %{_datadir}/applications/saddle-up.desktop
 %{_datadir}/metainfo/io.github.bizeemark.SaddleUp.metainfo.xml
+%{_datadir}/swcatalog/xml/saddle-up.xml
+%{_datadir}/swcatalog/icons/saddle-up/
 %{_datadir}/icons/hicolor/*/apps/saddle-up.png
 
 %files cli
