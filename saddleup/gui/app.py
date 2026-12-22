@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from .. import common as c
 from ..common import Connection, Mount
 from .backend import Backend, BackendError, Cancelled, FakeBackend
+from .icons import theme_icon
 
 APP_NAME = "Saddle Up!"
 APP_SUBTITLE = "network drive mount manager"
@@ -287,7 +288,7 @@ REVOKE_PAGES = {"drive": "https://myaccount.google.com/connections",
 
 
 def kind_icon(kind: str) -> QIcon:
-    return QIcon.fromTheme(KIND_ICONS.get(kind, "folder-cloud"), QIcon.fromTheme("folder-cloud"))
+    return theme_icon(KIND_ICONS.get(kind, "folder-cloud"), "folder-cloud")
 
 
 class ConnectionDialog(QDialog):
@@ -365,7 +366,7 @@ class ConnectionDialog(QDialog):
         id_row = QHBoxLayout()
         id_row.addWidget(self.client_id, 1)
         id_row.addWidget(how)
-        self.sign_in = QPushButton(QIcon.fromTheme("im-google", QIcon.fromTheme("dialog-password")),
+        self.sign_in = QPushButton(theme_icon("im-google", "dialog-password"),
                                    "Sign in with Google" if not self.saved_signin
                                    else "Sign in again")
         self.sign_in.clicked.connect(self._sign_in)
@@ -506,7 +507,7 @@ class ConnectionDialog(QDialog):
             self.other_form.addRow(f.label + ":", w)
         if st.oauth:
             saved = bool(self.other_saved.get("token"))
-            button = QPushButton(QIcon.fromTheme("dialog-password"),
+            button = QPushButton(theme_icon("dialog-password"),
                                  "Sign in again" if saved else "Sign in")
             button.clicked.connect(self._sign_in_other)
             self.other_sign_status = QLabel("Signed in (saved on this computer)" if saved
@@ -999,7 +1000,7 @@ class AddMountDialog(QDialog):
 
     def _fill(self):
         self.folders.clear()
-        icon = QIcon.fromTheme("folder")
+        icon = theme_icon("folder")
         shown = [d for d in self.all_dirs if self.hidden.isChecked() or not d.startswith(".")]
         for d in shown:
             QListWidgetItem(icon, d, self.folders)
@@ -1073,7 +1074,7 @@ class TextDialog(QDialog):
         buttons.rejected.connect(self.reject)
         if copy:
             btn = buttons.addButton(copy_label, QDialogButtonBox.ButtonRole.ActionRole)
-            btn.setIcon(QIcon.fromTheme("edit-copy"))
+            btn.setIcon(theme_icon("edit-copy"))
 
             def do_copy():
                 QApplication.clipboard().setText(copy)
@@ -1101,7 +1102,7 @@ def app_icon() -> QIcon:
             png = os.path.join(root, size, "apps", "saddle-up.png")
             if os.path.exists(png):
                 icon.addFile(png)
-    return icon if not icon.isNull() else QIcon.fromTheme("folder-network")
+    return icon if not icon.isNull() else theme_icon("folder-network")
 
 
 class MainWindow(QMainWindow):
@@ -1132,7 +1133,7 @@ class MainWindow(QMainWindow):
         self.addToolBar(bar)
 
         def action(text, icon, slot, shortcut=None):
-            a = QAction(QIcon.fromTheme(icon), text, self)
+            a = QAction(theme_icon(icon), text, self)
             a.triggered.connect(slot)
             if shortcut:
                 a.setShortcut(QKeySequence(shortcut))
@@ -1148,22 +1149,21 @@ class MainWindow(QMainWindow):
         bar.addSeparator()
         action("Refresh", "view-refresh", self.reload, "F5")
         more = QMenu(self)
-        more.addAction(QIcon.fromTheme("document-import"), "Import connections…",
+        more.addAction(theme_icon("document-import"), "Import connections…",
                        self.import_connections)
-        more.addAction(QIcon.fromTheme("document-export"), "Export connections…",
+        more.addAction(theme_icon("document-export"), "Export connections…",
                        self.export_connections)
         more.addSeparator()
-        self.act_flatpak = more.addAction(QIcon.fromTheme("flatpak-discover",
-                                                          QIcon.fromTheme("package-x-generic")),
+        self.act_flatpak = more.addAction(theme_icon("flatpak-discover", "package-x-generic"),
                                           "Let Flatpak apps use the mounts…",
                                           self.flatpak_access)
-        self.act_adopt = more.addAction(QIcon.fromTheme("go-next"),
+        self.act_adopt = more.addAction(theme_icon("go-next"),
                                         "Move outside mounts in…", self.adopt)
         more.addSeparator()
-        more.addAction(QIcon.fromTheme("help-about"), f"About {APP_NAME}", self.about)
+        more.addAction(theme_icon("help-about"), f"About {APP_NAME}", self.about)
         more_button = QToolButton()
         more_button.setText("More")
-        more_button.setIcon(QIcon.fromTheme("application-menu", QIcon.fromTheme("open-menu")))
+        more_button.setIcon(theme_icon("application-menu", "open-menu"))
         more_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         more_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         more_button.setMenu(more)
@@ -1221,7 +1221,7 @@ class MainWindow(QMainWindow):
         self.table.customContextMenuRequested.connect(self._mount_menu)
 
         def button(text, icon, slot):
-            b = QPushButton(QIcon.fromTheme(icon), text)
+            b = QPushButton(theme_icon(icon), text)
             b.clicked.connect(slot)
             return b
 

@@ -232,6 +232,9 @@ the 5-hour usage limit). See BRIEF.md for the plan. **All five build steps are d
   script, which only refuses the top-level folders themselves).
 
 ## Untested (needs real Fedora / root)
+- Icons on a real GNOME desktop (checked only offscreen with the Adwaita theme, light and
+  dark): `saddleup/gui/icons.py` maps names Adwaita lacks to its equivalents and recolours
+  its -symbolic icons to the text colour. KDE/Breeze is unchanged (exact names win).
 - install.sh / uninstall.sh (need root on Fedora). The Fedora package name
   `python3-pyside6` is assumed.
 - pkexec prompts, the KDE polkit prompt for Mount now/Unmount, ksshaskpass for key install.

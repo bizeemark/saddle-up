@@ -99,8 +99,10 @@ grep -q '<pkgname>saddle-up</pkgname>' %{buildroot}%{_datadir}/swcatalog/xml/sad
 %{appdir}/icons
 %{appdir}/saddleup/gui/app.py
 %{appdir}/saddleup/gui/askpass.py
+%{appdir}/saddleup/gui/icons.py
 %{appdir}/saddleup/gui/__pycache__/app.*
 %{appdir}/saddleup/gui/__pycache__/askpass.*
+%{appdir}/saddleup/gui/__pycache__/icons.*
 %{_datadir}/applications/saddle-up.desktop
 %{_datadir}/metainfo/io.github.bizeemark.SaddleUp.metainfo.xml
 %{_datadir}/swcatalog/xml/saddle-up.xml
