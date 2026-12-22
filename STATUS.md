@@ -111,7 +111,7 @@ terminal allows it (225e0aa). Tested offscreen (GUI, PySide6 in a scratch venv) 
 stand-in clipboard tools (6 new CLI tests, 86 in all, plus the smoke test). Not yet tried on
 a real desktop clipboard or over SSH.
 
-**Going public + COPR packaging** (2026-12-22, prepared; not yet published): the plan is
+**Going public + COPR packaging** (2026-12-22): the plan is
 a public GitHub repo with fresh history (the old 37 commits held personal paths, addresses
 and hostnames; full backup in `../saddle-up-history-2026-12-22.bundle`, next to this
 folder on the dev machine) and a Fedora COPR repo so Discover/dnf/rpm-ostree deliver
@@ -127,8 +127,13 @@ installed; the menu entry moved to `data/saddle-up.desktop`. Test-built with rpm
 the dev VM (SRPM via the Makefile, both RPMs, %check ran all 86 tests). Not yet built in
 real COPR/mock or installed on Fedora.
 
-Still to do: (1) replace the GitHub history with one fresh commit and make the repo
-public; (2) the user creates the COPR project `saddle-up` (Fedora account, then
+**Published 2026-12-22:** github.com/bizeemark/saddle-up is now a new public repo whose
+history starts at one commit ("Saddle Up 1.0.0"). The old private repo was renamed
+`bizeemark/saddle-up-history` (still private, full history), so none of the old commits
+can be reached from the public one. Other clones (the desktop) have the old history:
+re-clone, or `git fetch && git reset --hard origin/master` with no local changes.
+
+Still to do: (2) the user creates the COPR project `saddle-up` (Fedora account, then
 copr.fedorainfracloud.org: chroots fedora-45 x86_64 etc., package from SCM, clone URL
 the GitHub repo, build method "make srpm", GitHub webhook for builds on push);
 (3) on the laptop and desktop: `sudo bash uninstall.sh`, then install the package
