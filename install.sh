@@ -74,6 +74,7 @@ for f in "$SRC"/saddleup/*.py; do install -m 644 -o root -g root "$f" "$DEST/sad
 for f in "$SRC"/saddleup/gui/*.py; do install -m 644 -o root -g root "$f" "$DEST/saddleup/gui/"; done
 install -m 755 -o root -g root "$SRC/bin/saddle-up-helper" "$DEST/saddle-up-helper"
 install -m 755 -o root -g root "$SRC/bin/saddle-up" "$DEST/saddle-up"
+install -m 755 -o root -g root "$SRC/bin/saddle-up-askpass" "$DEST/saddle-up-askpass"
 install -m 755 -o root -g root "$SRC/bin/saddle-up-cli" "$DEST/saddle-up-cli"
 # The version for About and saddle-up-cli --version, with the commit when it's a git clone
 VER="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$SRC/saddleup/__init__.py")"

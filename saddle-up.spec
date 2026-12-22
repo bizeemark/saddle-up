@@ -23,6 +23,7 @@ Requires:       %{name}-cli = %{version}-%{release}
 Requires:       python3-pyside6
 Requires:       polkit
 Requires:       hicolor-icon-theme
+# Preferred for SSH password prompts on KDE; elsewhere the app uses its own window
 Recommends:     ksshaskpass
 
 %description
@@ -56,7 +57,8 @@ shared code the desktop app uses. Works on machines without a desktop.
 install -d %{buildroot}%{appdir}/saddleup/gui %{buildroot}%{appdir}/docs
 install -p -m 644 saddleup/*.py %{buildroot}%{appdir}/saddleup/
 install -p -m 644 saddleup/gui/*.py %{buildroot}%{appdir}/saddleup/gui/
-install -p -m 755 bin/saddle-up bin/saddle-up-cli bin/saddle-up-helper %{buildroot}%{appdir}/
+install -p -m 755 bin/saddle-up bin/saddle-up-askpass bin/saddle-up-cli bin/saddle-up-helper \
+    %{buildroot}%{appdir}/
 install -p -m 644 docs/google-client-id.md %{buildroot}%{appdir}/docs/
 for d in icons/hicolor/*/; do
     size=$(basename "$d")
@@ -93,9 +95,12 @@ grep -q '<pkgname>saddle-up</pkgname>' %{buildroot}%{_datadir}/swcatalog/xml/sad
 %files
 %{_bindir}/saddle-up
 %{appdir}/saddle-up
+%{appdir}/saddle-up-askpass
 %{appdir}/icons
 %{appdir}/saddleup/gui/app.py
+%{appdir}/saddleup/gui/askpass.py
 %{appdir}/saddleup/gui/__pycache__/app.*
+%{appdir}/saddleup/gui/__pycache__/askpass.*
 %{_datadir}/applications/saddle-up.desktop
 %{_datadir}/metainfo/io.github.bizeemark.SaddleUp.metainfo.xml
 %{_datadir}/swcatalog/xml/saddle-up.xml

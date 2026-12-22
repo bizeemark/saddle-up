@@ -223,7 +223,9 @@ the 5-hour usage limit). See BRIEF.md for the plan. **All five build steps are d
   without asking for a password. The terminal installer still makes them root-only, so the
   GUI shows an "Unlock" button (`saddle-up-helper fix-permissions`) when that has happened.
 - Browsing remote folders and installing the key run **as the user** over their own SSH
-  access (with ksshaskpass for prompts), not through the helper.
+  access, not through the helper. SSH password prompts use ksshaskpass when it's there,
+  else the app's own window (`saddle-up-askpass`, `saddleup/gui/askpass.py`, added
+  2026-12-22) so desktops without an askpass (stock GNOME) can still install a key.
 - Mount/unmount buttons use plain `systemctl start/stop`, which asks for the password through
   KDE's own polkit prompt and remembers it for a few minutes.
 - The helper refuses mount folders inside /etc, /usr, /boot, /run etc. (stricter than the
@@ -233,6 +235,9 @@ the 5-hour usage limit). See BRIEF.md for the plan. **All five build steps are d
 - install.sh / uninstall.sh (need root on Fedora). The Fedora package name
   `python3-pyside6` is assumed.
 - pkexec prompts, the KDE polkit prompt for Mount now/Unmount, ksshaskpass for key install.
+- The built-in askpass on a real desktop (tested only offscreen): key install with a
+  password on GNOME, or on KDE with ksshaskpass removed. A separate process, so check it
+  comes to the front rather than only flashing in the taskbar.
 - Real mounts, status changes, the dispatcher on Wi-Fi changes, Atomic service mode.
 - Reading the journal as the user (falls back to the helper if not allowed).
 - The README's testing checklist covers all of these.

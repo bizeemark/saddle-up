@@ -68,8 +68,25 @@ def _status(state: str) -> Status:
     return Status(state, STATUS_TEXT[state])
 
 
+def builtin_askpass() -> str | None:
+    """The app's own askpass window (saddle-up-askpass), from the same install or source
+    tree as this code; None when it isn't there (saddle-up-cli without the desktop app)."""
+    here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+    for path in (os.path.join(here, "saddle-up-askpass"),
+                 os.path.join(here, "bin", "saddle-up-askpass")):
+        if os.access(path, os.X_OK):
+            return path
+    return None
+
+
 def _askpass() -> str | None:
-    for prog in ("ksshaskpass", "ssh-askpass", "lxqt-openssh-askpass"):
+    """KDE's ksshaskpass when it's there (it can keep the password in KWallet), else the
+    app's own window, so desktops without one (stock GNOME) can still ask; other askpass
+    programs only as a last resort."""
+    path = shutil.which("ksshaskpass") or builtin_askpass()
+    if path:
+        return path
+    for prog in ("ssh-askpass", "lxqt-openssh-askpass"):
         path = shutil.which(prog)
         if path:
             return path
