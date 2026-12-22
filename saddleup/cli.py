@@ -207,7 +207,7 @@ class CLI:
                  "Up: 'saddle-up-cli adopt' moves them in.")
         if conns:
             say("\n● mounted  ○ mounts when opened  - off  ✗ failed  ? not applied"
-                + ("  (Atomic: always-on services)" if mode == "service" else ""))
+                + ("  (always-on services)" if mode == "service" else ""))
 
     # ---------------------------------------------------------- connections
     def cmd_add(self, kind: str | None = None) -> None:

@@ -13,7 +13,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
 from saddleup import common as c  # noqa: E402
-from saddleup import systemd_mounts  # noqa: E402
+from saddleup import sysutil  # noqa: E402
 from test_helper import HelperTestCase  # noqa: E402
 
 
@@ -74,20 +74,20 @@ class MountFolderTest(unittest.TestCase):
                 raise OSError(errno.EBUSY, "Device or resource busy")
 
         with mock.patch("os.rmdir", rmdir), \
-                mock.patch.object(systemd_mounts, "is_mounted", lambda p: False):
-            self.assertEqual(systemd_mounts.remove_mount_folder("/x", wait=0), "")
+                mock.patch.object(sysutil, "is_mounted", lambda p: False):
+            self.assertEqual(sysutil.remove_mount_folder("/x", wait=0), "")
         self.assertEqual(len(calls), 3)
 
     def test_still_busy_and_not_empty_are_reported(self):
         busy = OSError(errno.EBUSY, "busy")
         with mock.patch("os.rmdir", side_effect=busy), \
-                mock.patch.object(systemd_mounts, "is_mounted", lambda p: False):
-            self.assertEqual(systemd_mounts.remove_mount_folder("/x", tries=2, wait=0),
+                mock.patch.object(sysutil, "is_mounted", lambda p: False):
+            self.assertEqual(sysutil.remove_mount_folder("/x", tries=2, wait=0),
                              "it's still in use")
         with tempfile.TemporaryDirectory() as t:
             open(os.path.join(t, "f"), "w").close()
-            self.assertEqual(systemd_mounts.remove_mount_folder(t), "it isn't empty")
-        self.assertEqual(systemd_mounts.remove_mount_folder("/nonexistent/x"), "")
+            self.assertEqual(sysutil.remove_mount_folder(t), "it isn't empty")
+        self.assertEqual(sysutil.remove_mount_folder("/nonexistent/x"), "")
 
 
 class HelperCleanupTest(HelperTestCase):

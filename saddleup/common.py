@@ -30,6 +30,7 @@ import os
 import posixpath
 import re
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -89,6 +90,15 @@ def app_version() -> str:
         return __version__
 
 
+def system() -> str:
+    """'freebsd' or 'linux': which mount system and tools this computer has. Test hook:
+    SADDLEUP_PLATFORM picks one, only together with SADDLEUP_ROOT and never for root."""
+    forced = os.environ.get("SADDLEUP_PLATFORM", "")
+    if forced in ("freebsd", "linux") and _root_prefix():
+        return forced
+    return "freebsd" if sys.platform.startswith("freebsd") else "linux"
+
+
 def _root_prefix() -> str:
     """Test hook: SADDLEUP_ROOT relocates every system path, but never for root."""
     prefix = os.environ.get("SADDLEUP_ROOT", "")
@@ -107,6 +117,10 @@ class Paths:
         self.cache_base = r + "/var/cache"
         self.ostree_flag = r + "/run/ostree-booted"
         self.mount_helper = r + "/usr/sbin/mount.rclone"
+        # FreeBSD: one rc.d script per mount, its log, and its supervisor's pid file
+        self.rc_dir = r + "/usr/local/etc/rc.d"
+        self.log_dir = r + "/var/log/saddle-up"
+        self.run_dir = r + "/var/run"
 
     def conf(self, name: str) -> str:
         return f"{self.rclone_dir}/{name}.conf"
@@ -130,7 +144,10 @@ class Paths:
         return f"{self.dispatch_dir}/99-rclone-{name}"
 
     def mode(self) -> str:
-        """'service' on Atomic Fedora (read-only /usr), otherwise 'automount'."""
+        """'service' (always on) on FreeBSD and Atomic Fedora (read-only /usr),
+        otherwise 'automount'."""
+        if system() == "freebsd":
+            return "service"
         return "service" if os.path.exists(self.ostree_flag) else "automount"
 
 

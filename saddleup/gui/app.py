@@ -1540,7 +1540,8 @@ class MainWindow(QMainWindow):
         self.act_test.setEnabled(conn is not None)
         if not conn:
             return
-        mode = ("always-on service (Atomic Fedora)" if self.backend.mode() == "service"
+        mode = ("always on: mounted at startup, reconnects by itself"
+                if self.backend.mode() == "service"
                 else "mounts when opened, unmounts after 10 idle minutes")
         if conn.is_nfs:
             mode = (f"mounted by Linux when opened, stays mounted while {conn.host} can be "
@@ -2210,7 +2211,7 @@ class MainWindow(QMainWindow):
                     return (f"it's already used by '{x.name}'. Remove that mount there "
                             "and apply first")
         own = {m.dir for m in self.saved.get(conn.name, [])}
-        if path not in own and c.units_for(self.backend.paths, path):
+        if path not in own and self.backend.mounts.in_use(path):
             return "another mount already uses it (maybe the NAS installer)"
         return None
 

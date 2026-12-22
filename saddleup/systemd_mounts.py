@@ -9,15 +9,14 @@ remote is reachable and stops them when it isn't.
 
 from __future__ import annotations
 
-import errno
 import os
 import shlex
 import subprocess
-import time
 
 from . import common as c
 from .common import Mount, Paths
-from .sysutil import cli_flags, is_mounted, mount_spec, remove_file, run, write_file
+from .sysutil import (cli_flags, is_mounted, mount_spec, remove_file, remove_mount_folder,
+                      run, write_file)
 
 
 def systemctl(*args: str, timeout: int = 60) -> subprocess.CompletedProcess:
@@ -132,29 +131,6 @@ fi
 """
 
 
-def remove_mount_folder(mount_dir: str, tries: int = 6, wait: float = 0.5) -> str:
-    """rmdir a former mount folder. Something still mounted there (a window open in it
-    while its automount was being stopped can leave systemd's autofs placeholder) is
-    unmounted lazily and the rmdir tried again for a few seconds. Returns why it's
-    still there, or "" when it's gone."""
-    for attempt in range(tries):
-        try:
-            os.rmdir(mount_dir)
-            return ""
-        except FileNotFoundError:
-            return ""
-        except OSError as e:
-            if e.errno in (errno.ENOTEMPTY, errno.EEXIST):
-                return "it isn't empty"
-            if e.errno != errno.EBUSY:
-                return e.strerror or str(e)
-        if is_mounted(mount_dir):
-            run(["umount", "-l", mount_dir], timeout=20)
-        if attempt < tries - 1:
-            time.sleep(wait)
-    return "it's still in use"
-
-
 # ---------------------------------------------------------------- the mount system
 
 class SystemdMounts:
@@ -169,6 +145,9 @@ class SystemdMounts:
     # -- root side
     def mode(self) -> str:
         return self.paths.mode()
+
+    def supports(self, kind: str) -> bool:
+        return True
 
     def in_use(self, mount_dir: str) -> list[str]:
         return c.units_for(self.paths, mount_dir)

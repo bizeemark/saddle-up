@@ -376,6 +376,9 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
         conf = c.read_conf(paths.conf(name))
         host, port = conf.get("host", ""), int(conf.get("port", "22") or 22)
 
+    if not ms.supports(kind):
+        raise ValidationError(f"{c.KIND_LABELS[kind]} connections can't be mounted on "
+                              "this system yet.")
     wanted: list[Mount] = []
     seen = set()
     for raw in data.get("mounts", []):
@@ -657,7 +660,11 @@ def cmd_ensure_deps() -> dict:
     paths = Paths()
     installed = []
     if not shutil.which("rclone"):
-        if paths.mode() == "service":
+        packages = ["rclone", "fuse3"]
+        if c.system() == "freebsd":
+            # FUSE is in the base system: the fusefs module, which the rc.d scripts load
+            cmd, packages = ["pkg", "install", "-y", "rclone"], ["rclone"]
+        elif paths.mode() == "service":
             cmd = ["rpm-ostree", "install", "-y", "--idempotent", "--apply-live",
                    "rclone", "fuse3"]
         elif shutil.which("dnf"):
@@ -669,7 +676,7 @@ def cmd_ensure_deps() -> dict:
         out = run(cmd, timeout=900)
         if out.returncode != 0:
             raise HelperError("Installing rclone failed: " + (out.stderr or out.stdout)[-500:])
-        installed = ["rclone", "fuse3"]
+        installed = packages
     rclone_bin = shutil.which("rclone")
     if rclone_bin and paths.mode() == "automount" and not os.path.lexists(paths.mount_helper):
         os.symlink(rclone_bin, paths.mount_helper)

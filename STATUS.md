@@ -45,10 +45,42 @@ Notes from these tests:
 - SFTP mounts log `Discarding closed SSH connection ... i/o timeout` about a minute
   after last use: rclone closing idle connections. Harmless.
 
+**FreeBSD step 2 (built 2026-12-22 on the dev VM, not yet run on real FreeBSD):**
+`saddleup/rcd_mounts.py`, picked by `mountsys.current()` when `sys.platform` is FreeBSD.
+- One always-on rc.d service per mount, `/usr/local/etc/rc.d/saddleup_<folder>_<hash>`,
+  running `rclone mount` under `daemon(8)` (`-R 30` restarts it 30 s after it exits).
+  The script enables itself (`: ${..._enable:=YES}`), so `/etc/rc.conf` is never edited,
+  and `required_modules=fusefs` loads FUSE. rclone's output goes to
+  `/var/log/saddle-up/<service>.log` (0644), which is what Show log and status read.
+- Mode is always `service`. There's no network hook: daemon restarts rclone, and rclone
+  reconnects by itself.
+- Status without root: mounted (`mount -p`), connecting (an `rclone mount … <folder> --`
+  process exists), failed (`Fatal error` at the end of the log), otherwise off. Mount
+  now / Unmount run `pkexec service <svc> onestart|onestop`.
+- A busy mount on Apply: `umount` (not forced) fails, so it keeps running with its old
+  settings and is reported busy, as on Linux.
+- NFS connections are refused on FreeBSD for now. Config stays in `/etc/rclone`, same
+  file formats. Installing rclone from the app uses `pkg install -y rclone`.
+- Shared pieces moved to `sysutil` (portable `is_mounted`, `remove_mount_folder` with
+  `umount -f` on FreeBSD, `cli_flag_list`, `remote_spec`). `tests/test_golden_systemd.py`
+  is unchanged; `tests/test_golden_rcd.py` + `tests/golden/rcd.json` pin the FreeBSD
+  output by running the real helper with `SADDLEUP_PLATFORM=freebsd` (honoured only
+  with `SADDLEUP_ROOT`, never for root).
+- The app's "service" line now says "always on: mounted at startup, reconnects by
+  itself" instead of naming Atomic Fedora.
+
+Unverified on real FreeBSD (needs a VM): that rc.subr's pid check matches `daemon:` with
+`procname=daemon`; `rclone mount` with `--allow-other --uid --gid --umask` on fusefs;
+that SIGTERM from daemon makes rclone unmount cleanly.
+
 Next:
 
-1. Optional later: FreeBSD step 2 (an always-on rc.d mount system next to systemd). Before
-   any NetBSD plans, check whether `rclone mount` works there at all.
+1. FreeBSD step 3: a FreeBSD VM (pve1) to try step 2 for real, then installing there
+   (install.sh or a port/pkg: Python + PySide6 from pkg, polkit for pkexec, the app's
+   askpass), and NFS through `mount_nfs` if wanted.
+2. Idea from the user: scheduled configuration backups (pick a folder, how often, how
+   many to keep), building on More → export/import. Open question first: include
+   secrets (SSH keys, tokens, passwords) or not.
 
 ## Earlier: where we left off (2026-12-21, picking up next on the desktop)
 

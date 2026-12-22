@@ -3,9 +3,12 @@ writing files atomically, and the rclone command-line pieces every mount system 
 
 from __future__ import annotations
 
+import errno
 import os
+import re
 import subprocess
 import tempfile
+import time
 
 from . import common as c
 from .common import Mount
@@ -43,23 +46,73 @@ def remove_file(path: str) -> None:
 
 
 def is_mounted(path: str) -> bool:
+    if c.system() == "freebsd":
+        return path in freebsd_mount_points()
     out = run(["findmnt", "-rn", "-M", path], timeout=10)
     return out.returncode == 0 and bool(out.stdout.strip())
 
 
+def freebsd_mount_points() -> set[str]:
+    """Mount points from FreeBSD's `mount -p` (fstab format: spaces in paths are \\040)."""
+    out = run(["mount", "-p"], timeout=10)
+    points = set()
+    for line in out.stdout.splitlines():
+        fields = line.split()
+        if len(fields) >= 2:
+            points.add(re.sub(r"\\([0-7]{3})", lambda x: chr(int(x.group(1), 8)), fields[1]))
+    return points
+
+
+def lazy_umount_args() -> list[str]:
+    """Detach a busy mount: Linux unmounts lazily; FreeBSD has only a forced unmount."""
+    return ["umount", "-f"] if c.system() == "freebsd" else ["umount", "-l"]
+
+
+def remove_mount_folder(mount_dir: str, tries: int = 6, wait: float = 0.5) -> str:
+    """rmdir a former mount folder. Something still mounted there (a window open in it
+    while its automount was being stopped can leave systemd's autofs placeholder) is
+    unmounted and the rmdir tried again for a few seconds. Returns why it's still
+    there, or "" when it's gone."""
+    for attempt in range(tries):
+        try:
+            os.rmdir(mount_dir)
+            return ""
+        except FileNotFoundError:
+            return ""
+        except OSError as e:
+            if e.errno in (errno.ENOTEMPTY, errno.EEXIST):
+                return "it isn't empty"
+            if e.errno != errno.EBUSY:
+                return e.strerror or str(e)
+        if is_mounted(mount_dir):
+            run([*lazy_umount_args(), mount_dir], timeout=20)
+        if attempt < tries - 1:
+            time.sleep(wait)
+    return "it's still in use"
+
+
 # ---------------------------------------------------------------- rclone arguments
 
-def cli_flags(flags: list[str]) -> str:
+def cli_flag_list(flags: list[str]) -> list[str]:
+    """Mount options (key=value) as rclone command-line arguments."""
     out = []
     for f in flags:
         key, sep, value = f.partition("=")
         out.append("--" + key.replace("_", "-"))
         if sep:
             out.append(value)
-    return " ".join(out)
+    return out
+
+
+def cli_flags(flags: list[str]) -> str:
+    return " ".join(cli_flag_list(flags))
+
+
+def remote_spec(name: str, m: Mount) -> str:
+    """What rclone mounts: the folder, or the root of its decrypting crypt remote."""
+    return f"{c.crypt_section(name, m.dir)}:" if m.crypt else f"{name}:{m.remote}"
 
 
 def mount_spec(name: str, m: Mount) -> str:
-    """What rclone mounts: the folder, or the root of its decrypting crypt remote."""
-    spec = f"{c.crypt_section(name, m.dir)}:" if m.crypt else f"{name}:{m.remote}"
-    return spec.replace("%", "%%")
+    """remote_spec for a systemd unit, where % starts a specifier."""
+    return remote_spec(name, m).replace("%", "%%")

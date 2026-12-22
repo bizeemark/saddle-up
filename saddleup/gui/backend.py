@@ -1,5 +1,5 @@
 """Everything the GUI does outside itself: reading state, the root helper, ssh, and the
-mount system (systemd on Linux, through mountsys).
+mount system (systemd on Linux, rc.d on FreeBSD, through mountsys).
 
 Backend is the real one. FakeBackend serves sample data for the offscreen smoke test,
 for screenshots, and for trying the window on a machine with no connections
