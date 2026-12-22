@@ -218,6 +218,15 @@ the 5-hour usage limit). See BRIEF.md for the plan. **All five build steps are d
 3. Report anything that fails; the likeliest problems are in the Untested list below.
 
 ## Design decisions made during the build
+- **Mount systems** (2026-12-22, step 1 toward FreeBSD): the helper and the app no longer
+  call systemd directly. `saddleup/mountsys.py` documents the methods a mount system has
+  and picks one (`current()`, only systemd so far); `saddleup/systemd_mounts.py` holds
+  the unit/dispatcher code moved unchanged; `saddleup/sysutil.py` the shared root-side
+  tools. `tests/test_golden_systemd.py` pins everything Linux gets (files written,
+  systemctl calls, answers) to `tests/golden/systemd.json`, taken before the move.
+  Still Linux-only outside the mount system: `is_mounted` (findmnt), the mount.rclone
+  symlink, rpm-ostree/dnf in ensure-deps, and reading/adopting older systemd units in
+  common.py (a BSD mount system would simply not offer those).
 - **Non-secret files are world-readable** (`/etc/rclone` 755; `.conf`, `.mounts`,
   `known_hosts_*`, `.pub` 644; private keys stay 600), so the GUI can show connections
   without asking for a password. The terminal installer still makes them root-only, so the

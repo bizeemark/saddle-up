@@ -28,15 +28,14 @@ import base64
 import json
 import os
 import pwd
-import shlex
 import shutil
 import socket
-import subprocess
 import sys
-import tempfile
 
 from . import common as c
+from . import mountsys
 from .common import Mount, Paths, ValidationError
+from .sysutil import is_mounted, remove_file, run, write_file
 
 KEY_TYPES = {
     "ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
@@ -51,41 +50,6 @@ class HelperError(Exception):
 
 # ---------------------------------------------------------------- small utilities
 
-def run(cmd: list[str], timeout: int = 60, check: bool = False,
-        input_text: str | None = None) -> subprocess.CompletedProcess:
-    try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                              check=check, input=input_text)
-    except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(cmd, 124, "", f"timed out after {timeout}s")
-
-
-def systemctl(*args: str, timeout: int = 60) -> subprocess.CompletedProcess:
-    return run(["systemctl", *args], timeout=timeout)
-
-
-def write_file(path: str, text: str, mode: int = 0o644) -> None:
-    """Write atomically, so a half-written unit file never exists."""
-    directory = os.path.dirname(path)
-    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".saddle-up-")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-        os.chmod(tmp, mode)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
-
-
-def remove_file(path: str) -> None:
-    try:
-        os.unlink(path)
-    except FileNotFoundError:
-        pass
-
-
 def local_user(data: dict) -> pwd.struct_passwd:
     """The account that owns the mounted files: whoever started pkexec or sudo."""
     if "PKEXEC_UID" in os.environ:
@@ -96,11 +60,6 @@ def local_user(data: dict) -> pwd.struct_passwd:
         name = data.get("local_user")
         return pwd.getpwnam(name) if name else pwd.getpwuid(os.geteuid())
     raise HelperError("Run this through pkexec or sudo, so it knows whose files these are.")
-
-
-def is_mounted(path: str) -> bool:
-    out = run(["findmnt", "-rn", "-M", path], timeout=10)
-    return out.returncode == 0 and bool(out.stdout.strip())
 
 
 def require_connection(paths: Paths, name: str) -> None:
@@ -180,145 +139,6 @@ def rclone_flags(user: pwd.struct_passwd, paths: Paths, name: str, m: Mount,
         if option:
             flags.append(option)
     return flags
-
-
-def helper_options(flags: list[str]) -> str:
-    return "rw,_netdev,args2env,syslog," + ",".join(flags)
-
-
-def cli_flags(flags: list[str]) -> str:
-    out = []
-    for f in flags:
-        key, sep, value = f.partition("=")
-        out.append("--" + key.replace("_", "-"))
-        if sep:
-            out.append(value)
-    return " ".join(out)
-
-
-def mount_spec(name: str, m: Mount) -> str:
-    """What rclone mounts: the folder, or the root of its decrypting crypt remote."""
-    spec = f"{c.crypt_section(name, m.dir)}:" if m.crypt else f"{name}:{m.remote}"
-    return spec.replace("%", "%%")
-
-
-def mount_unit_text(name: str, m: Mount, options: str, label: str = "SFTP") -> str:
-    spec = mount_spec(name, m)
-    return f"""[Unit]
-Description=rclone {label} Mount: {name} {m.remote}
-After=network-online.target
-Wants=network-online.target
-
-[Mount]
-What={spec}
-Where={m.dir}
-Type=rclone
-Options={options}
-TimeoutSec=20
-"""
-
-
-def nfs_mount_unit_text(name: str, m: Mount, details: dict) -> str:
-    what = c.nfs_what(details.get("host", ""), m.remote).replace("%", "%%")
-    return f"""[Unit]
-Description={c.NFS_UNIT_MARK}: {name} {m.remote}
-After=network-online.target
-Wants=network-online.target
-
-[Mount]
-What={what}
-Where={m.dir}
-Type=nfs
-Options={c.nfs_options(details, m.read_only)}
-TimeoutSec=20
-"""
-
-
-def automount_unit_text(name: str, m: Mount, idle: str = c.IDLE_TIMEOUT) -> str:
-    return f"""[Unit]
-Description=Automount: {name} {m.remote}
-ConditionPathExists={m.dir}
-
-[Automount]
-Where={m.dir}
-TimeoutIdleSec={idle}
-
-[Install]
-WantedBy=multi-user.target
-"""
-
-
-def service_unit_text(name: str, m: Mount, rclone_bin: str, flags: str,
-                      label: str = "SFTP") -> str:
-    spec = mount_spec(name, m)
-    return f"""[Unit]
-Description=rclone {label} Mount: {name} {m.remote}
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=notify
-ExecStart={rclone_bin} mount "{spec}" {m.dir} {flags}
-ExecStop=/usr/bin/fusermount3 -uz {m.dir}
-Restart=on-failure
-RestartSec=30
-
-[Install]
-WantedBy=multi-user.target
-"""
-
-
-def dispatcher_text(name: str, host: str, port: int, dirs: list[str],
-                    start_units: list[str], stop_units: list[str],
-                    fstypes: str = "fuse.rclone") -> str:
-    def arr(items: list[str]) -> str:
-        return "(" + " ".join(shlex.quote(i) for i in items) + ")"
-
-    return f"""#!/usr/bin/env bash
-# Generated by Saddle Up for connection '{name}'
-HOST={shlex.quote(host)}
-PORT={shlex.quote(str(port))}
-DIRS={arr(dirs)}
-START_UNITS={arr(start_units)}
-STOP_UNITS={arr(stop_units)}
-FSTYPES={shlex.quote(fstypes)}
-""" + r"""
-case "$2" in
-    up|down|pre-down|vpn-up|vpn-down|connectivity-change|dhcp4-change|dhcp6-change) ;;
-    *) exit 0 ;;
-esac
-
-if timeout 3 bash -c "</dev/tcp/$HOST/$PORT" 2>/dev/null; then
-    systemctl start --no-block "${START_UNITS[@]}"
-else
-    timeout 20 systemctl stop "${STOP_UNITS[@]}" || true
-    for d in "${DIRS[@]}"; do
-        # Lazy (and for NFS forced): a hard NFS mount to a server that's gone would
-        # otherwise freeze whatever touches it
-        if findmnt -rn -t "$FSTYPES" -M "$d" >/dev/null; then
-            umount -f -l "$d" 2>/dev/null || umount -l "$d" || true
-        fi
-    done
-    systemctl stop "${START_UNITS[@]}" || true
-fi
-"""
-
-
-# ---------------------------------------------------------------- mount removal
-
-def remove_mount_units(paths: Paths, mount_dir: str) -> None:
-    mu, au, su = c.mount_unit(mount_dir), c.automount_unit(mount_dir), c.service_unit(mount_dir)
-    systemctl("disable", "--now", au, su)
-    systemctl("stop", mu, timeout=20)
-    out = run(["findmnt", "-rn", "-t", "fuse.rclone,nfs,nfs4", "-M", mount_dir], timeout=10)
-    if out.returncode == 0 and out.stdout.strip():
-        run(["umount", "-l", mount_dir], timeout=20)
-    for unit in (au, mu, su):
-        remove_file(os.path.join(paths.systemd_dir, unit))
-    try:
-        os.rmdir(mount_dir)
-    except OSError:
-        pass
 
 
 # ---------------------------------------------------------------- commands
@@ -536,10 +356,11 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
     """adopt_dirs (move-in only, not from the caller's JSON): folders whose existing
     units this connection takes over."""
     paths = Paths()
+    ms = mountsys.current(paths)
     name = c.validate_name(data.get("name"))
     require_connection(paths, name)
     user = local_user(data)
-    mode = paths.mode()
+    mode = ms.mode()
     kind = c.info_kind(paths, name)
     label = c.KIND_LABELS[kind] if kind != "sftp" else "SFTP"
     docs = None
@@ -612,7 +433,7 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
     for m in wanted:
         if m.dir in old_dirs or m.dir in adopt_dirs:
             continue
-        taken = c.units_for(paths, m.dir)
+        taken = ms.in_use(m.dir)
         if taken:
             raise HelperError(f"{m.dir} is already used by another mount ({taken[0]}).")
         if is_mounted(m.dir):
@@ -621,14 +442,13 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
     removed = []
     for m in old:
         if m.dir not in seen:
-            remove_mount_units(paths, m.dir)
+            ms.remove(m.dir)
             remove_file(exclude_file(paths, name, m))
             removed.append(m.dir)
 
     rclone_bin = shutil.which("rclone") or "/usr/bin/rclone"
     start_units, stop_units = [], []
     for m in wanted:
-        mu, au, su = c.mount_unit(m.dir), c.automount_unit(m.dir), c.service_unit(m.dir)
         hidden = c.hidden_paths(m, wanted)
         efile = exclude_file(paths, name, m)
         if hidden:
@@ -639,35 +459,10 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
             remove_file(efile)
         flags = rclone_flags(user, paths, name, m, docs, hidden)
         os.makedirs(m.dir, exist_ok=True)
-        if kind == "nfs":
-            # Linux mounts NFS itself, so plain units work on Atomic Fedora too
-            if os.path.exists(os.path.join(paths.systemd_dir, su)):
-                systemctl("disable", "--now", su)
-                remove_file(os.path.join(paths.systemd_dir, su))
-            if m.dir in adopt_dirs:
-                systemctl("disable", mu)        # the old unit mounted at boot by itself
-            write_file(os.path.join(paths.systemd_dir, mu), nfs_mount_unit_text(name, m, details))
-            write_file(os.path.join(paths.systemd_dir, au), automount_unit_text(name, m, "0"))
-            start_units.append(au)
-            stop_units.append(mu)
-        elif mode == "automount":
-            if os.path.exists(os.path.join(paths.systemd_dir, su)):
-                systemctl("disable", "--now", su)
-                remove_file(os.path.join(paths.systemd_dir, su))
-            write_file(os.path.join(paths.systemd_dir, mu),
-                       mount_unit_text(name, m, helper_options(flags), label))
-            write_file(os.path.join(paths.systemd_dir, au), automount_unit_text(name, m))
-            start_units.append(au)
-            stop_units.append(mu)
-        else:
-            for unit in (au, mu):
-                if os.path.exists(os.path.join(paths.systemd_dir, unit)):
-                    systemctl("disable", "--now", unit)
-                    remove_file(os.path.join(paths.systemd_dir, unit))
-            write_file(os.path.join(paths.systemd_dir, su),
-                       service_unit_text(name, m, rclone_bin, cli_flags(flags), label))
-            start_units.append(su)
-            stop_units.append(su)
+        start, stop = ms.install(name, m, kind, mode, label, flags, details, rclone_bin,
+                                 adopted=m.dir in adopt_dirs)
+        start_units.append(start)
+        stop_units.append(stop)
 
     if kind != "sftp" and (crypt_text or crypt_sections(paths, name)):
         sections = {k: v for k, v in _sections(paths.conf(name)).items()
@@ -680,31 +475,16 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
         + (f"\t{m.crypt}\t{'hide' if m.hide_crypt else ''}".rstrip("\t")
            if (m.crypt or m.hide_crypt) else "") + "\n"
         for m in wanted), 0o644)
-    systemctl("daemon-reload")
-
-    busy = []
-    for m, start, stop in zip(wanted, start_units, stop_units):
-        systemctl("enable", start)
-        was_mounted = is_mounted(m.dir)
-        systemctl("stop", stop, timeout=20)
-        if was_mounted and is_mounted(m.dir):
-            # A file or folder in it is open: it keeps the old settings until unmounted
-            busy.append(m.dir)
-        if mode == "automount" or kind == "nfs":
-            systemctl("restart", start)
-        else:
-            systemctl("start", "--no-block", start)
+    ms.reload()
+    busy = ms.activate(kind, mode, list(zip(wanted, zip(start_units, stop_units))))
 
     if wanted:
-        os.makedirs(paths.dispatch_dir, exist_ok=True)
-        write_file(paths.dispatcher(name),
-                   dispatcher_text(name, host, port, [m.dir for m in wanted],
-                                   start_units, stop_units,
-                                   "nfs,nfs4" if kind == "nfs" else "fuse.rclone"), 0o755)
+        ms.set_network_hook(name, host, port, [m.dir for m in wanted], start_units,
+                            stop_units, kind)
     else:
-        remove_file(paths.dispatcher(name))
-    systemctl("restart", "NetworkManager-dispatcher.service")
-    systemctl("reset-failed")
+        ms.clear_network_hook(name)
+    ms.reload_network_hooks()
+    ms.finish()
 
     result = {"name": name, "mode": mode, "mounts": [m.to_dict() for m in wanted],
               "removed": removed, "busy": busy, "kind": kind,
@@ -720,14 +500,15 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
 
 def cmd_remove_connection(name: str) -> dict:
     paths = Paths()
+    ms = mountsys.current(paths)
     name = c.validate_name(name)
     mounts, _ = c.read_mounts(paths, name)
-    remove_file(paths.dispatcher(name))
+    ms.clear_network_hook(name)
     for m in mounts:
-        remove_mount_units(paths, m.dir)
+        ms.remove(m.dir)
         remove_file(exclude_file(paths, name, m))
-    systemctl("daemon-reload")
-    systemctl("reset-failed")
+    ms.reload()
+    ms.finish()
     pub = ""
     if os.path.exists(paths.key(name) + ".pub"):
         with open(paths.key(name) + ".pub", encoding="utf-8") as f:
@@ -793,7 +574,7 @@ def cmd_rename(data: dict) -> dict:
         os.replace(paths.cache_dir(old), paths.cache_dir(new))
     for m in mounts:
         remove_file(exclude_file(paths, old, m))
-    remove_file(paths.dispatcher(old))
+    mountsys.current(paths).clear_network_hook(old)
     remove_file(paths.conf(old))
 
     result = {"old": old, "new": new, "mounts": [], "busy": []}
@@ -804,7 +585,7 @@ def cmd_rename(data: dict) -> dict:
                             else frozenset())
         result.update(mounts=applied["mounts"], busy=applied["busy"])
     else:
-        systemctl("restart", "NetworkManager-dispatcher.service")
+        mountsys.current(paths).reload_network_hooks()
     return result
 
 
@@ -968,9 +749,10 @@ disable_hashcheck = true
         _write_sections(shared, sections)
     else:
         remove_file(shared)
-        remove_file(os.path.join(paths.dispatch_dir, "99-rclone-automount"))
+        ms = mountsys.current(paths)
+        ms.clear_named_hook("99-rclone-automount")
         shutil.rmtree(os.path.join(paths.cache_base, "rclone"), ignore_errors=True)
-        systemctl("restart", "NetworkManager-dispatcher.service")
+        ms.reload_network_hooks()
     return {"adopted": adopted, "mounts": sum(len(r["mounts"]) for r in results),
             "busy": [d for r in results for d in r.get("busy", [])]}
 
@@ -1022,8 +804,7 @@ def nfs_test(paths: Paths, name: str) -> dict:
         ok = nfs_listable(m.dir) and is_mounted(m.dir)
         error = ""
         if not ok:
-            log = run(["journalctl", "--no-pager", "-n", "5", "-o", "cat",
-                       "-u", c.mount_unit(m.dir)], timeout=20).stdout.strip().splitlines()
+            log = mountsys.current(paths).logs(m.dir, 5, short=True).strip().splitlines()
             error = (log or ["It didn't mount."])[-1][:300]
         folders.append({"dir": m.dir, "remote": m.remote, "ok": ok, "error": error})
     return {"name": name, "works": works, "folders": folders,
@@ -1050,11 +831,11 @@ def cmd_adopt_nfs(data: dict) -> dict:
     result = cmd_apply({"name": name, "mounts": [m.to_dict() for m in mounts],
                         "local_user": data.get("local_user")},
                        adopt_dirs=frozenset(m.dir for m in mounts))
-    old_dispatcher = os.path.join(paths.dispatch_dir, "99-nfs-automount")
+    ms = mountsys.current(paths)
     dropped = False
-    if not c.legacy_nfs(paths) and os.path.exists(old_dispatcher):
-        remove_file(old_dispatcher)
-        systemctl("restart", "NetworkManager-dispatcher.service")
+    if not c.legacy_nfs(paths) and ms.has_named_hook("99-nfs-automount"):
+        ms.clear_named_hook("99-nfs-automount")
+        ms.reload_network_hooks()
         dropped = True
     return {"name": name, "mounts": len(result["mounts"]), "busy": result["busy"],
             "key_ok": result["key_ok"], "dropped_dispatcher": dropped}
@@ -1063,12 +844,7 @@ def cmd_adopt_nfs(data: dict) -> dict:
 def cmd_logs(name: str, mount_dir: str) -> dict:
     c.validate_name(name)
     mount_dir = c.validate_mount_dir(mount_dir)
-    units = [c.mount_unit(mount_dir), c.automount_unit(mount_dir), c.service_unit(mount_dir)]
-    args = ["journalctl", "--no-pager", "-n", "80", "-o", "short-iso"]
-    for u in units:
-        args += ["-u", u]
-    out = run(args, timeout=30)
-    return {"log": out.stdout}
+    return {"log": mountsys.current().logs(mount_dir)}
 
 
 # ---------------------------------------------------------------- entry point

@@ -175,7 +175,7 @@ class CLI:
             if x.name != conn.name and any(m.dir == path for m in x.mounts):
                 return f"it's used by '{x.name}'"
         own = {m.dir for m in conn.mounts}
-        if path not in own and c.units_for(self.b.paths, path):
+        if path not in own and self.b.mounts.in_use(path):
             return "another mount already uses it"
         return None
 

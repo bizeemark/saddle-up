@@ -1,4 +1,5 @@
-"""Everything the GUI does outside itself: reading state, the root helper, ssh, systemd.
+"""Everything the GUI does outside itself: reading state, the root helper, ssh, and the
+mount system (systemd on Linux, through mountsys).
 
 Backend is the real one. FakeBackend serves sample data for the offscreen smoke test,
 for screenshots, and for trying the window on a machine with no connections
@@ -22,6 +23,7 @@ import urllib.request
 from dataclasses import dataclass
 
 from .. import common as c
+from .. import mountsys
 from ..common import Connection, Mount
 
 # Where the root-owned app lives: the RPM's place, then install.sh's
@@ -128,6 +130,7 @@ class Backend:
     def __init__(self, helper: str | None = None, paths: c.Paths | None = None):
         self.helper = helper or os.environ.get("SADDLEUP_HELPER") or default_helper()
         self.paths = paths or c.Paths()
+        self.mounts = mountsys.current(self.paths)
         self.user = getpass.getuser()
         self.control_dir = os.path.join(
             os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir(), "saddle-up-ssh")
@@ -152,29 +155,7 @@ class Backend:
         return shutil.which("rclone") is not None
 
     def status(self, mount: Mount) -> Status:
-        if not c.units_for(self.paths, mount.dir):
-            return _status("not-applied")
-        if self._uses_service(mount):
-            state = self._is_active(c.service_unit(mount.dir))
-            return _status({"active": "mounted", "activating": "connecting",
-                            "failed": "failed"}.get(state, "off"))
-        mount_state = self._is_active(c.mount_unit(mount.dir))
-        auto_state = self._is_active(c.automount_unit(mount.dir))
-        if mount_state == "active":
-            return _status("mounted")
-        if mount_state == "activating":
-            return _status("connecting")
-        if "failed" in (mount_state, auto_state):
-            return _status("failed")
-        if auto_state == "active":
-            return _status("ready")
-        return _status("off")
-
-    @staticmethod
-    def _is_active(unit: str) -> str:
-        out = subprocess.run(["systemctl", "is-active", unit], capture_output=True,
-                             text=True, timeout=10)
-        return out.stdout.strip() or "unknown"
+        return _status(self.mounts.status(mount.dir))
 
     # ---------------------------------------------------------- root helper
     def run_helper(self, *args: str, data: dict | None = None, timeout: int = 900) -> dict:
@@ -837,36 +818,21 @@ cat "$t" > "$f" && rm -f "$t"
         return sorted((d for d in out.stdout.splitlines() if d), key=str.lower)
 
     # ---------------------------------------------------------- mounts
-    def _uses_service(self, mount: Mount) -> bool:
-        """Atomic Fedora's rclone mounts are services; NFS ones are always mount units."""
-        return os.path.exists(os.path.join(self.paths.systemd_dir, c.service_unit(mount.dir)))
-
-    def unit_for_toggle(self, mount: Mount) -> str:
-        if self._uses_service(mount):
-            return c.service_unit(mount.dir)
-        return c.mount_unit(mount.dir)
-
     def start(self, mount: Mount) -> None:
-        self._systemctl("start", self.unit_for_toggle(mount))
+        try:
+            self.mounts.start(mount.dir)
+        except RuntimeError as e:
+            raise BackendError(str(e)) from None
 
     def stop(self, mount: Mount) -> None:
-        self._systemctl("stop", self.unit_for_toggle(mount))
-
-    @staticmethod
-    def _systemctl(action: str, unit: str) -> None:
-        out = subprocess.run(["systemctl", action, unit], capture_output=True, text=True,
-                             timeout=60)
-        if out.returncode != 0:
-            raise BackendError(out.stderr.strip() or f"systemctl {action} failed")
+        try:
+            self.mounts.stop(mount.dir)
+        except RuntimeError as e:
+            raise BackendError(str(e)) from None
 
     def logs(self, conn: Connection, mount: Mount) -> str:
-        args = ["journalctl", "--no-pager", "-n", "80", "-o", "short-iso"]
-        for unit in (c.mount_unit(mount.dir), c.automount_unit(mount.dir),
-                     c.service_unit(mount.dir)):
-            args += ["-u", unit]
-        out = subprocess.run(args, capture_output=True, text=True, timeout=30)
-        text = out.stdout.strip()
-        if text and "No entries" not in text:
+        text = self.mounts.user_logs(mount.dir)
+        if text:
             return text
         # The user may not be allowed to read the system log: ask the helper
         return self.run_helper("logs", conn.name, mount.dir)["log"] or "(no log entries)"

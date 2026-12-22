@@ -1,0 +1,39 @@
+"""Mount systems: how this computer's service manager is told about Saddle Up's mounts.
+
+The helper and the app describe mounts (folder, remote, options); a mount system turns
+them into whatever the platform uses to mount, start, stop, watch and log them. Linux
+uses systemd (systemd_mounts.SystemdMounts): .mount/.automount units, or one .service per
+rclone mount on Atomic Fedora, plus a NetworkManager dispatcher script per connection.
+
+A mount system for another platform provides the same methods:
+
+  Root side (the helper):
+    mode()                     "automount" (mounts on first use) or "service" (always on)
+    in_use(dir)                names of what already mounts dir, empty when it's free
+    install(name, mount, kind, mode, label, flags, details, rclone_bin, adopted)
+                               write the config for one mount; returns (start, stop)
+                               handles that activate() and the network hook use
+    remove(dir)                stop and delete everything for one mount
+    reload()                   make the service manager read the changed config
+    activate(kind, mode, [(mount, (start, stop))]) -> list of folders still busy
+    set_network_hook(name, host, port, dirs, starts, stops, kind)
+    clear_network_hook(name)   and clear_named_hook(file) for older installers' hooks
+    reload_network_hooks()
+    finish()                   tidy up after a batch of changes
+    logs(dir, lines)           recent log lines for one mount (root can read them all)
+
+  User side (the app, without root):
+    status(dir) -> "not-applied", "mounted", "connecting", "ready", "off" or "failed"
+    start(dir), stop(dir)      (the platform's own password prompt where needed)
+    user_logs(dir)             the log, or "" when the user may not read it
+"""
+
+from __future__ import annotations
+
+from .common import Paths
+
+
+def current(paths: Paths | None = None):
+    """The mount system for this computer. Only systemd so far."""
+    from .systemd_mounts import SystemdMounts
+    return SystemdMounts(paths or Paths())
