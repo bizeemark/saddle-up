@@ -150,6 +150,11 @@ package had no AppStream metadata. Added `data/io.github.bizeemark.SaddleUp.meta
 "Generate AppStream metadata" project setting is now on (switched on 2026-12-22). When a
 release is worth announcing, add a <release> entry there as well.
 
+**Version shown** (2026-12-22): More → **About Saddle Up!** and `saddle-up-cli --version`
+show `c.app_version()`: the RPM writes `saddleup/_build.py` with the full version-release
+(e.g. 1.0.0-7.git1234abc.fc45); install.sh writes "1.0.0 (source, git <hash>)"; a bare
+source tree shows `__version__`. From a terminal: `rpm -q saddle-up saddle-up-cli`.
+
 Was still to do: (2) the user creates the COPR project `saddle-up` (Fedora account, then
 copr.fedorainfracloud.org: chroots fedora-45 x86_64 etc., package from SCM, clone URL
 the GitHub repo, build method "make srpm", GitHub webhook for builds on push);

@@ -5,3 +5,4 @@ __pycache__/
 /build/
 icons/variants/
 /rpmbuild/
+saddleup/_build.py

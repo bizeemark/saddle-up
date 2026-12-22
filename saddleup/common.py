@@ -77,6 +77,17 @@ class ValidationError(ValueError):
 
 # ---------------------------------------------------------------- paths
 
+def app_version() -> str:
+    """The version to show: the package's full version-release (saddleup/_build.py,
+    written by the RPM build or install.sh), else the plain version from the source."""
+    try:
+        from . import _build
+        return _build.VERSION
+    except ImportError:
+        from . import __version__
+        return __version__
+
+
 def _root_prefix() -> str:
     """Test hook: SADDLEUP_ROOT relocates every system path, but never for root."""
     prefix = os.environ.get("SADDLEUP_ROOT", "")

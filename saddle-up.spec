@@ -71,6 +71,8 @@ desktop-file-install --dir=%{buildroot}%{_datadir}/applications data/saddle-up.d
 # AppStream: Discover lists the app (search, Installed, screenshots) from this
 install -D -p -m 644 data/io.github.bizeemark.SaddleUp.metainfo.xml \
     %{buildroot}%{_datadir}/metainfo/io.github.bizeemark.SaddleUp.metainfo.xml
+# The full version-release, for About and saddle-up-cli --version
+echo 'VERSION = "%{version}-%{release}"' > %{buildroot}%{appdir}/saddleup/_build.py
 %py_byte_compile %{python3} %{buildroot}%{appdir}/saddleup
 
 %check

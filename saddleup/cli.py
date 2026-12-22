@@ -876,6 +876,7 @@ def parser() -> argparse.ArgumentParser:
         prog="saddle-up-cli",
         description="Saddle Up in a terminal. With no command it shows menus.",
         epilog="Root steps run through sudo. Types: " + ", ".join(TYPE_NAMES) + ".")
+    p.add_argument("--version", action="version", version=f"saddle-up-cli {c.app_version()}")
     sub = p.add_subparsers(dest="cmd", metavar="COMMAND")
     sub.add_parser("list", help="connections, mounts and their status")
     a = sub.add_parser("add", help="add a connection (asks for the details)")

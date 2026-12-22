@@ -75,6 +75,11 @@ for f in "$SRC"/saddleup/gui/*.py; do install -m 644 -o root -g root "$f" "$DEST
 install -m 755 -o root -g root "$SRC/bin/saddle-up-helper" "$DEST/saddle-up-helper"
 install -m 755 -o root -g root "$SRC/bin/saddle-up" "$DEST/saddle-up"
 install -m 755 -o root -g root "$SRC/bin/saddle-up-cli" "$DEST/saddle-up-cli"
+# The version for About and saddle-up-cli --version, with the commit when it's a git clone
+VER="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$SRC/saddleup/__init__.py")"
+HASH="$(git -C "$SRC" -c safe.directory='*' rev-parse --short HEAD 2>/dev/null || true)"
+echo "VERSION = \"$VER${HASH:+ (source, git $HASH)}\"" > "$DEST/saddleup/_build.py"
+chmod 644 "$DEST/saddleup/_build.py"
 python3 -m compileall -q "$DEST/saddleup" >/dev/null
 install -D -m 644 -o root -g root "$SRC/docs/google-client-id.md" "$DEST/docs/google-client-id.md"
 

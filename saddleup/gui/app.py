@@ -1159,6 +1159,8 @@ class MainWindow(QMainWindow):
                                           self.flatpak_access)
         self.act_adopt = more.addAction(QIcon.fromTheme("go-next"),
                                         "Move outside mounts in…", self.adopt)
+        more.addSeparator()
+        more.addAction(QIcon.fromTheme("help-about"), f"About {APP_NAME}", self.about)
         more_button = QToolButton()
         more_button.setText("More")
         more_button.setIcon(QIcon.fromTheme("application-menu", QIcon.fromTheme("open-menu")))
@@ -1734,6 +1736,15 @@ class MainWindow(QMainWindow):
     def unlock(self):
         self.jobs.run(self.backend.fix_permissions, lambda _r: self.reload(),
                       busy="Unlocking (asks for your password)…")
+
+    def about(self):
+        QMessageBox.about(
+            self, f"About {APP_NAME}",
+            f"<h3>{APP_NAME}</h3><p>{APP_SUBTITLE.capitalize()}</p>"
+            f"<p>Version <b>{c.app_version()}</b></p>"
+            "<p><a href='https://github.com/bizeemark/saddle-up'>"
+            "github.com/bizeemark/saddle-up</a></p>"
+            "<p>BSD 3-Clause License</p>")
 
     # ---------------------------------------------------------- export / import
     def export_connections(self):
