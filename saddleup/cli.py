@@ -534,7 +534,7 @@ class CLI:
                 return
         remote = c.validate_remote_path(remote)
         home = self.b.remote_home(conn) if conn.is_ssh and interactive else None
-        default = c.default_mount_dir(conn.name, remote, home)
+        default = c.default_mount_dir(conn.name, remote, home, c.mount_base())
 
         def check_local(value: str) -> str:
             d = c.validate_mount_dir(value)
@@ -588,7 +588,7 @@ class CLI:
             if remote is None:
                 return
         remote = c.validate_remote_path(remote)
-        default = c.default_mount_dir(conn.name, remote, None)
+        default = c.default_mount_dir(conn.name, remote, None, c.mount_base())
 
         def check_local(value: str) -> str:
             d = c.validate_mount_dir(value)

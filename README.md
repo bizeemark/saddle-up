@@ -12,7 +12,8 @@ rclone: from other machines (another PC, a NAS, anything you can SSH into) over 
   storage account (a Google Drive with My Drive, Shared with me or a shared drive; an SMB
   server; a Nextcloud; a OneDrive...), signed in or given its password once.
 - **Mounts:** browse the remote's folders, pick as many as you like, and choose where each
-  one appears on this computer (default `/var/mnt/<folder>`).
+  one appears on this computer (default `/var/mnt/<folder>`, or your own folder: see
+  [Preferences](#preferences-default-folder-for-new-mounts)).
 - **Live status** for every mount, **Mount now / Unmount** buttons and the **log** for each,
   how full the storage is, and **Test**, which checks the connection and every mount's
   folder with the mounts' own key, password or sign-in.
@@ -176,6 +177,19 @@ out of the whole-Drive mount, edit that mount and tick **Hide folders in it that
 their own encrypted mount** (off by default; `--hide-encrypted` in the terminal). It's an
 rclone exclude rule in `/etc/rclone/<name>--xxxxxxxx.exclude`; nothing in Drive changes.
 
+### Preferences: default folder for new mounts
+
+New mounts are suggested inside `/var/mnt` (for example `/var/mnt/devbox`). To use another
+folder, such as `/data/backups`, open **More → Preferences…** and set **Default folder for
+new mounts**. If it doesn't exist yet, Saddle Up asks whether to create it (with your
+password). Mounts you already have stay where they are, and **Use /var/mnt** goes back to
+the standard folder. `saddle-up-cli` suggests the same folder.
+
+On Atomic Fedora (Kinoite, Silverblue) new top-level folders can't be made, so pick one
+under `/var` (such as `/var/data/backups`) or your home folder.
+
+The setting is kept in `~/.config/saddle-up/settings.json`.
+
 ### Cloning a mount
 
 Select a mount and click **Clone mount…** (or right-click it). The mount dialog opens with
@@ -248,9 +262,10 @@ sign-ins are asked for again), then lists its mounts for you to apply.
 
 ### Flatpak apps
 
-Flatpak apps (OrcaSlicer, Firefox...) can't see `/var/mnt` by default. **More → Let Flatpak
-apps use the mounts…** allows it for all your Flatpak apps (`flatpak override --user
---filesystem=/var/mnt`, plus any mount kept elsewhere), and can take it back.
+Flatpak apps can't see `/var/mnt` by default. **More → Let Flatpak apps use the mounts…**
+allows it for all your Flatpak apps (`flatpak override --user --filesystem=/var/mnt`, or
+your own default folder from Preferences, plus any mount kept elsewhere), and can take it
+back.
 
 ### In a terminal: saddle-up-cli
 
@@ -293,8 +308,8 @@ machine without a browser, choose "On another computer": it tells you the
 
 You can change it any time with **Edit**; the mounts restart with it. A folder that's in
 use at that moment keeps the old setting until you unmount it, and the app tells you which.
-Everything else is ordinary files with real paths, so Flatpak apps
-like OrcaSlicer can open them once they have access to `/var/mnt`.
+Everything else is ordinary files with real paths, so Flatpak apps can open them once
+they have access to `/var/mnt`.
 
 The sign-in is kept in `/etc/rclone/<name>.conf` (root-only, used by the mounts) and in
 `~/.config/saddle-up/drive/<name>.conf` (yours, used to browse). Removing the connection
@@ -332,7 +347,7 @@ Google Drive (after making your client ID):
     too: the wait closes and nothing is saved.
 11. **Show** lists your shared drives (if you have any). Pick My Drive and **Set up**.
 12. The folder browser lists your Drive's top folders. Mount one, apply, open it in Dolphin,
-    and open a 3MF from it in OrcaSlicer.
+    and open a file from it in a Flatpak app.
 13. Copy a file into the mount and check it appears at drive.google.com.
 14. Edit the connection, switch Show to Shared with me, and save: the mount restarts and
     shows shared files.
@@ -352,7 +367,7 @@ New in the later round (untested on real systems):
 20. An SMB or WebDAV connection (if you have one): browse, mount, open a file.
 21. **More → Export** on the desktop, **Import** on the laptop (pick a connection the laptop doesn't
     have): it opens prefilled, sets up, and lists the mounts to apply.
-22. **More → Let Flatpak apps use the mounts**, restart OrcaSlicer, open a file in
+22. **More → Let Flatpak apps use the mounts**, restart a Flatpak app, open a file in
     `/var/mnt`.
 23. In Konsole: `saddle-up-cli list`, then `saddle-up-cli` (menus) → `t` (test).
 24. Rerun `scripts/installer-rclone-sftp-mount.sh` for a connection: the app still

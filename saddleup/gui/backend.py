@@ -206,6 +206,23 @@ class Backend:
     def fix_permissions(self) -> dict:
         return self.run_helper("fix-permissions")
 
+    # ---------------------------------------------------------- preferences
+    def mount_base(self) -> str:
+        return c.mount_base()
+
+    def set_mount_base(self, path: str) -> str:
+        path = c.validate_mount_base(path)
+        settings = c.load_settings()
+        if path == c.LOCAL_BASE:
+            settings.pop("mount_base", None)
+        else:
+            settings["mount_base"] = path
+        c.save_settings(settings)
+        return path
+
+    def make_dir(self, path: str) -> dict:
+        return self.run_helper("make-dir", data={"path": path})
+
     def prepare(self, name: str, host: str, port: int, user: str, host_keys: list[str]) -> dict:
         return self.run_helper("prepare-connection", data={
             "name": name, "host": host, "port": port, "user": user, "host_keys": host_keys})
@@ -437,11 +454,13 @@ class Backend:
         return shutil.which("flatpak") is not None
 
     def flatpak_dirs(self, conns: list[Connection]) -> list[str]:
-        """Folders Flatpak apps need: /var/mnt, plus mounts kept anywhere else."""
-        dirs = [c.LOCAL_BASE]
+        """Folders Flatpak apps need: the default mount folder, plus mounts kept anywhere
+        else."""
+        base = self.mount_base()
+        dirs = [base]
         for conn in conns:
             for m in conn.mounts:
-                if not (m.dir + "/").startswith(c.LOCAL_BASE + "/") and m.dir not in dirs:
+                if not (m.dir + "/").startswith(base + "/") and m.dir not in dirs:
                     dirs.append(m.dir)
         return dirs
 
@@ -893,6 +912,19 @@ class FakeBackend(Backend):
 
     def run_helper(self, *args, data=None, timeout=900):
         raise BackendError("Demo mode: nothing is changed.")
+
+    # Preferences stay in memory: the demo doesn't touch the real settings file
+    _demo_base = c.LOCAL_BASE
+
+    def mount_base(self):
+        return self._demo_base
+
+    def set_mount_base(self, path):
+        self._demo_base = c.validate_mount_base(path)
+        return self._demo_base
+
+    def make_dir(self, path):
+        return {"path": c.validate_mount_base(path)}
 
     def reachable(self, host, port, timeout=3.0):
         return True

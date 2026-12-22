@@ -25,6 +25,7 @@ connection is. The app browses with its own copy of the conf in
 
 from __future__ import annotations
 
+import json
 import os
 import posixpath
 import re
@@ -305,14 +306,71 @@ def drive_conf_text(name: str, client_id: str, secret: str, token: str, source: 
             f"scope = drive\ntoken = {token}\n{extra}")
 
 
-def default_mount_dir(name: str, remote: str, remote_home: str | None) -> str:
-    """Same rule as the script: home or / mounts as the connection name."""
+def default_mount_dir(name: str, remote: str, remote_home: str | None,
+                      base: str | None = None) -> str:
+    """Same rule as the script: home or / mounts as the connection name. base: the
+    folder new mounts go in (the user's preference; LOCAL_BASE when not given)."""
+    parent = (base or LOCAL_BASE).rstrip("/")
     remote = remote.rstrip("/") or "/"
     if remote == "/" or (remote_home and remote == remote_home.rstrip("/")):
-        return f"{LOCAL_BASE}/{name}"
-    base = posixpath.basename(remote)
-    base = re.sub(r"[^A-Za-z0-9._@+-]", "-", base) or name
-    return f"{LOCAL_BASE}/{base}"
+        return f"{parent}/{name}"
+    leaf = posixpath.basename(remote)
+    leaf = re.sub(r"[^A-Za-z0-9._@+-]", "-", leaf) or name
+    return f"{parent}/{leaf}"
+
+
+# ---------------------------------------------------------------- preferences
+#
+# ~/.config/saddle-up/settings.json (the user's own): {"mount_base": "/data/backups"}
+
+# System folders that may still hold mounts directly (as the default folder)
+MOUNT_BASE_OK = ("/var/mnt", "/mnt", "/media", "/srv")
+
+
+def validate_mount_base(path: str) -> str:
+    """The folder new mounts go in by default: the mount folder rules, except that the
+    usual places for mounts (/var/mnt, /mnt, /media, /srv) are allowed themselves."""
+    if isinstance(path, str):
+        path = path.strip()
+        if (path.rstrip("/") or "/") in MOUNT_BASE_OK:
+            return path.rstrip("/")
+    try:
+        return validate_mount_dir(path)
+    except ValidationError as e:
+        raise ValidationError(str(e).replace("The local folder", "The default folder")) from None
+
+
+def settings_path() -> str:
+    config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(config_home, "saddle-up", "settings.json")
+
+
+def load_settings(path: str | None = None) -> dict:
+    try:
+        with open(path or settings_path(), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_settings(settings: dict, path: str | None = None) -> None:
+    path = path or settings_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(settings, f, indent=2, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def mount_base(settings: dict | None = None) -> str:
+    """The user's default folder for new mounts; LOCAL_BASE if unset or invalid."""
+    settings = load_settings() if settings is None else settings
+    try:
+        return validate_mount_base(settings.get("mount_base") or LOCAL_BASE)
+    except ValidationError:
+        return LOCAL_BASE
 
 
 # ---------------------------------------------------------------- other storage types
@@ -714,7 +772,8 @@ FORM_HELP = {
         ("Remote folder", "The folder on the other side to show here. Pick it in the list "
          "or type its path."),
         ("Mount it at", "The empty folder on this computer where it appears (under "
-         "/var/mnt by default, which Flatpak apps can be allowed to use)."),
+         "the default folder from More → Preferences, /var/mnt unless you changed it; "
+         "Flatpak apps can be allowed to use it)."),
         ("Read-only", "Nothing on this computer can change, add or delete files there."),
         ("New remote files show up within", "How long the folder list is remembered. "
          "Shorter shows files added elsewhere sooner but asks the remote more often. "

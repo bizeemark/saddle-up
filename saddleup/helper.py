@@ -831,6 +831,22 @@ def cmd_ensure_deps() -> dict:
     return {"installed": installed, "rclone": rclone_bin, "mode": paths.mode()}
 
 
+def cmd_make_dir(data: dict) -> dict:
+    """Create the user's default folder for new mounts (Preferences), after they agreed."""
+    path = c.validate_mount_base(data.get("path", ""))
+    if os.path.lexists(path) and not os.path.isdir(path):
+        raise HelperError(f"{path} exists but isn't a folder.")
+    try:
+        os.makedirs(path, mode=0o755, exist_ok=True)
+    except OSError as e:
+        if e.errno == 30:                # EROFS: / is read-only on Atomic Fedora
+            raise HelperError(f"Can't create {path}: that part of the system is read-only "
+                              "(on Atomic Fedora, use a folder under /var, such as "
+                              f"/var{path}).") from None
+        raise
+    return {"path": path}
+
+
 def cmd_fix_permissions() -> dict:
     """Make the non-secret files readable again after the terminal installer ran."""
     paths = Paths()
@@ -1094,6 +1110,8 @@ def main(argv: list[str] | None = None) -> int:
             result = cmd_remove_connection(args[0])
         elif cmd == "ensure-deps":
             result = cmd_ensure_deps()
+        elif cmd == "make-dir":
+            result = cmd_make_dir(read_input())
         elif cmd == "fix-permissions":
             result = cmd_fix_permissions()
         elif cmd == "logs" and len(args) == 2:

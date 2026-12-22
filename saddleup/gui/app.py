@@ -996,7 +996,8 @@ class AddMountDialog(QDialog):
         target = self.target()
         self.target_label.setText(f"Will mount: <b>{self.conn.name}:{target}</b>")
         if not self.local_edited:
-            self.local.setText(c.default_mount_dir(self.conn.name, target, self.home))
+            self.local.setText(c.default_mount_dir(self.conn.name, target, self.home,
+                                                   self.backend.mount_base()))
 
     def _fill(self):
         self.folders.clear()
@@ -1012,7 +1013,7 @@ class AddMountDialog(QDialog):
 
     # local side
     def pick_local(self):
-        start = self.local.text().strip() or c.LOCAL_BASE
+        start = self.local.text().strip() or self.backend.mount_base()
         chosen = QFileDialog.getExistingDirectory(self, "Choose the local folder", start)
         if chosen:
             self.local.setText(chosen)
@@ -1085,6 +1086,95 @@ class TextDialog(QDialog):
         layout.addWidget(view)
         layout.addWidget(buttons)
         self.resize(820, 420)
+
+
+class PreferencesDialog(QDialog):
+    """More → Preferences: the folder new mounts go in by default. A folder that doesn't
+    exist yet is created (through the helper, so it asks for a password) only after the
+    user agrees."""
+
+    def __init__(self, parent: QWidget, backend: Backend):
+        super().__init__(parent)
+        self.backend = backend
+        self.jobs = Async(self)
+        self.setWindowTitle(f"{APP_NAME} preferences")
+        self.base = QLineEdit(backend.mount_base())
+        self.base.setPlaceholderText(c.LOCAL_BASE)
+        self.base.setClearButtonEnabled(True)
+        browse = QPushButton(theme_icon("folder"), "Browse…")
+        browse.clicked.connect(self.browse)
+        reset = QPushButton(f"Use {c.LOCAL_BASE}")
+        reset.setToolTip("Go back to the standard folder")
+        reset.clicked.connect(lambda: self.base.setText(c.LOCAL_BASE))
+        row = QHBoxLayout()
+        row.addWidget(self.base, 1)
+        row.addWidget(browse)
+        row.addWidget(reset)
+        note = QLabel("Add mount… suggests a folder inside this one for each new mount "
+                      f"(for example {c.LOCAL_BASE}/devbox). Mounts you already have stay "
+                      "where they are. If the folder doesn't exist yet, Saddle Up offers "
+                      "to create it.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: palette(placeholder-text);")
+        form = QFormLayout()
+        form.addRow("Default folder for new mounts:", row)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save
+                                        | QDialogButtonBox.StandardButton.Cancel)
+        self.buttons.accepted.connect(self.save)
+        self.buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(note)
+        layout.addWidget(self.buttons)
+        self.resize(620, self.sizeHint().height())
+
+    def browse(self):
+        start = self.base.text().strip()
+        while start and not os.path.isdir(start):
+            start = os.path.dirname(start.rstrip("/"))
+        chosen = QFileDialog.getExistingDirectory(self, "Default folder for new mounts",
+                                                  start or "/")
+        if chosen:
+            self.base.setText(chosen)
+
+    def save(self):
+        try:
+            path = c.validate_mount_base(self.base.text().strip() or c.LOCAL_BASE)
+        except c.ValidationError as e:
+            show_error(self, e, "Preferences")
+            return
+        if os.path.lexists(path) and not os.path.isdir(path):
+            show_error(self, f"{path} exists but isn't a folder.", "Preferences")
+            return
+        if os.path.isdir(path):
+            self._store(path)
+            return
+        answer = QMessageBox.question(
+            self, "Create the folder?",
+            f"{path} doesn't exist yet.\n\nCreate it now? Saddle Up asks for your password "
+            "to make it.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.buttons.setEnabled(False)
+
+        def failed(err):
+            self.buttons.setEnabled(True)
+            if not isinstance(err, Cancelled):
+                show_error(self, err, "Couldn't create the folder")
+
+        self.jobs.run(lambda: self.backend.make_dir(path),
+                      lambda _r: self._store(path), failed)
+
+    def _store(self, path: str):
+        try:
+            self.backend.set_mount_base(path)
+        except (c.ValidationError, OSError) as e:
+            self.buttons.setEnabled(True)
+            show_error(self, e, "Preferences")
+            return
+        self.accept()
 
 
 # ---------------------------------------------------------------- main window
@@ -1160,6 +1250,8 @@ class MainWindow(QMainWindow):
         self.act_adopt = more.addAction(theme_icon("go-next"),
                                         "Move outside mounts in…", self.adopt)
         more.addSeparator()
+        more.addAction(theme_icon("preferences-system", "preferences-other"), "Preferences…",
+                       self.preferences)
         more.addAction(theme_icon("help-about"), f"About {APP_NAME}", self.about)
         more_button = QToolButton()
         more_button.setText("More")
@@ -1737,6 +1829,12 @@ class MainWindow(QMainWindow):
         self.jobs.run(self.backend.fix_permissions, lambda _r: self.reload(),
                       busy="Unlocking (asks for your password)…")
 
+    def preferences(self):
+        dlg = PreferencesDialog(self, self.backend)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.statusBar().showMessage(
+                f"New mounts now go in {self.backend.mount_base()} by default.", 8000)
+
     def about(self):
         QMessageBox.about(
             self, f"About {APP_NAME}",
@@ -1854,7 +1952,7 @@ class MainWindow(QMainWindow):
         box.setIcon(QMessageBox.Icon.Question)
         listing = "\n".join(f"    {d}  {'✓' if d in granted else ''}" for d in dirs)
         if missing:
-            box.setText("Flatpak apps (OrcaSlicer, Firefox and so on) can't see the mounts "
+            box.setText("Flatpak apps can't see the mounts "
                         "unless they're allowed to. Allow every Flatpak app of yours to use "
                         f"these folders?\n\n{listing}\n\nThis runs "
                         "'flatpak override --user --filesystem=…'. Restart open Flatpak apps "
