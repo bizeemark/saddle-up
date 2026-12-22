@@ -133,7 +133,11 @@ history starts at one commit ("Saddle Up 1.0.0"). The old private repo was renam
 can be reached from the public one. Other clones (the desktop) have the old history:
 re-clone, or `git fetch && git reset --hard origin/master` with no local changes.
 
-Still to do: (2) the user creates the COPR project `saddle-up` (Fedora account, then
+**COPR set up 2026-12-22:** project bizeemark/saddle-up (fedora-44, fedora-45 and rawhide
+x86_64, follows Fedora branching), package from SCM with make_srpm and auto-rebuild, and a
+GitHub push webhook. First build 11577429 (1.0.0-2.git20b724b) succeeded in all three.
+
+Was still to do: (2) the user creates the COPR project `saddle-up` (Fedora account, then
 copr.fedorainfracloud.org: chroots fedora-45 x86_64 etc., package from SCM, clone URL
 the GitHub repo, build method "make srpm", GitHub webhook for builds on push);
 (3) on the laptop and desktop: `sudo bash uninstall.sh`, then install the package
