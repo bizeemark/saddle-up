@@ -117,6 +117,26 @@ On Atomic, packages are added with `rpm-ostree --apply-live`, so there's no rebo
 app notices Atomic and uses one always-on service per mount instead of on-demand mounting,
 because Atomic's `/usr` is read-only.
 
+### From source: FreeBSD (early, being tested)
+
+Mounts are always-on rc.d services (`/usr/local/etc/rc.d/saddleup_*`), started at boot
+and restarted if rclone stops; NFS connections aren't supported on FreeBSD yet.
+
+```bash
+pkg install -y git bash
+```
+
+```bash
+git clone https://github.com/bizeemark/saddle-up.git && cd saddle-up
+```
+
+```bash
+sudo bash install.sh --cli-only
+```
+
+Leave out `--cli-only` on a desktop to get the window too (it installs PySide6 and
+polkit). Then `saddle-up-cli` (menus) or `saddle-up`.
+
 ## Using it
 
 1. **New connection:** enter a name (e.g. `devbox`), the address, the port and the remote user.

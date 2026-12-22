@@ -1071,6 +1071,12 @@ def cmd_restore(data: dict) -> dict:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     os.umask(0o022)
+    # pkexec runs this with a short PATH: add /usr/local, where FreeBSD's packages (and
+    # a hand-installed rclone) live, so shutil.which finds them
+    path = os.environ.get("PATH", "").split(os.pathsep)
+    os.environ["PATH"] = os.pathsep.join(
+        [p for p in path if p] + [d for d in ("/usr/local/sbin", "/usr/local/bin")
+                                  if d not in path])
     try:
         if not argv:
             raise HelperError("No command given.")
