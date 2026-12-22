@@ -5,7 +5,7 @@
 Name:           saddle-up
 Version:        1.0.0
 Release:        1%{?dist}
-Summary:        Network drive mount manager (rclone, NFS) for KDE
+Summary:        Network drive mount manager (rclone, NFS) for KDE Plasma and GNOME
 License:        BSD-3-Clause
 URL:            https://github.com/bizeemark/saddle-up
 Source0:        %{name}-%{version}.tar.gz
