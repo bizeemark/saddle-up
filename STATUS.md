@@ -158,7 +158,12 @@ then `data/catalog-fixup.py` adds `<pkgname>saddle-up</pkgname>` and origin) as
 installed app. **Confirmed on the laptop 2026-12-22 with 1.0.0-9:** Discover lists
 Saddle Up! (icon, summary) under Installed and in search. It appeared only after
 `pkcon refresh force` (PackageKit's own cache; also `appstreamcli refresh-cache --force`
-and restarting Discover). It still can't help search before installing. When a
+and restarting Discover). It still can't help search before installing.
+**Discover update test passed 2026-12-22:** with 1.0.0-9 installed, Discover's Updates
+page offered saddle-up and saddle-up-cli 1.0.0-10.git7362599 (plain package entries under
+Fedora's grouped "System upgrade", as all RPM updates are). It showed only after
+`pkcon refresh force`: Discover's Refresh keeps a repo index it considers fresh, so a
+build made shortly after the last refresh can take a while to appear on its own. When a
 release is worth announcing, add a <release> entry there as well.
 
 **Version shown** (2026-12-22): More → **About Saddle Up!** and `saddle-up-cli --version`
