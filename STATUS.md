@@ -143,6 +143,13 @@ none), `dnf install saddle-up`. Confirmed: the window opens, connections show, U
 Mount now work, and an Apply (Edit mount, save) runs the helper from /usr/libexec. The
 desktop is still on the install.sh copy.
 
+**AppStream** (2026-12-22): Discover didn't list Saddle Up (search, Installed) because the
+package had no AppStream metadata. Added `data/io.github.bizeemark.SaddleUp.metainfo.xml`
+(description, 4 screenshots from docs/screenshots via raw.githubusercontent, release 1.0.0;
+`appstreamcli validate` passes, also in %check), installed to /usr/share/metainfo. COPR also
+needs AppStream generation switched on in the project's settings (it was off). When a
+release is worth announcing, add a <release> entry there as well.
+
 Was still to do: (2) the user creates the COPR project `saddle-up` (Fedora account, then
 copr.fedorainfracloud.org: chroots fedora-45 x86_64 etc., package from SCM, clone URL
 the GitHub repo, build method "make srpm", GitHub webhook for builds on push);

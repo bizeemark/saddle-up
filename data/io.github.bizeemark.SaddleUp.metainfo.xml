@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata: lets Discover and GNOME Software list Saddle Up as an app -->
+<component type="desktop-application">
+  <id>io.github.bizeemark.SaddleUp</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>BSD-3-Clause</project_license>
+
+  <name>Saddle Up!</name>
+  <summary>Mount network drives and cloud storage as folders</summary>
+
+  <developer id="io.github.bizeemark">
+    <name>bizeemark</name>
+  </developer>
+
+  <description>
+    <p>
+      Saddle Up mounts folders from other machines and storage services as ordinary
+      folders on your computer, so Dolphin and every other app can use them.
+    </p>
+    <p>Supported:</p>
+    <ul>
+      <li>Other PCs, servers and NAS boxes over SSH (SFTP)</li>
+      <li>NFS shares, SMB shares and WebDAV / Nextcloud</li>
+      <li>Google Drive, OneDrive, Dropbox, S3-compatible storage and Backblaze B2</li>
+      <li>rclone-encrypted folders, such as TrueNAS Cloud Sync's Remote Encryption</li>
+    </ul>
+    <p>
+      Each mount is a systemd unit that starts when the folder is opened, gives up quickly
+      when the remote is out of reach, and switches off when you leave the network, so
+      the file manager doesn't hang. Browse the remote's folders to pick what to mount,
+      see live status and logs, and test connections. A terminal version,
+      saddle-up-cli, does the same on machines without a desktop.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">saddle-up.desktop</launchable>
+  <provides>
+    <binary>saddle-up</binary>
+  </provides>
+
+  <url type="homepage">https://github.com/bizeemark/saddle-up</url>
+  <url type="bugtracker">https://github.com/bizeemark/saddle-up/issues</url>
+  <url type="vcs-browser">https://github.com/bizeemark/saddle-up</url>
+
+  <categories>
+    <category>System</category>
+    <category>Network</category>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>mount</keyword>
+    <keyword>network drive</keyword>
+    <keyword>rclone</keyword>
+    <keyword>NFS</keyword>
+    <keyword>SMB</keyword>
+    <keyword>SFTP</keyword>
+    <keyword>WebDAV</keyword>
+    <keyword>Google Drive</keyword>
+    <keyword>OneDrive</keyword>
+    <keyword>NAS</keyword>
+  </keywords>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Connections, their mounts and live status</caption>
+      <image>https://raw.githubusercontent.com/bizeemark/saddle-up/master/docs/screenshots/main-window.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Browsing a remote machine's folders to add a mount</caption>
+      <image>https://raw.githubusercontent.com/bizeemark/saddle-up/master/docs/screenshots/add-mount.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Setting up a new connection</caption>
+      <image>https://raw.githubusercontent.com/bizeemark/saddle-up/master/docs/screenshots/new-connection.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A Google Drive connection</caption>
+      <image>https://raw.githubusercontent.com/bizeemark/saddle-up/master/docs/screenshots/main-window-drive.png</image>
+    </screenshot>
+  </screenshots>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="1.0.0" date="2026-12-22">
+      <description>
+        <p>First packaged release, available from the Fedora COPR repository bizeemark/saddle-up.</p>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -13,6 +13,7 @@ BuildArch:      noarch
 
 BuildRequires:  python3-devel
 BuildRequires:  desktop-file-utils
+BuildRequires:  appstream
 # For %%check: the tests use the real ssh-keygen and systemd-escape
 BuildRequires:  openssh-clients
 BuildRequires:  systemd
@@ -67,10 +68,14 @@ install -d %{buildroot}%{_bindir}
 ln -s %{appdir}/saddle-up %{buildroot}%{_bindir}/saddle-up
 ln -s %{appdir}/saddle-up-cli %{buildroot}%{_bindir}/saddle-up-cli
 desktop-file-install --dir=%{buildroot}%{_datadir}/applications data/saddle-up.desktop
+# AppStream: Discover lists the app (search, Installed, screenshots) from this
+install -D -p -m 644 data/io.github.bizeemark.SaddleUp.metainfo.xml \
+    %{buildroot}%{_datadir}/metainfo/io.github.bizeemark.SaddleUp.metainfo.xml
 %py_byte_compile %{python3} %{buildroot}%{appdir}/saddleup
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/saddle-up.desktop
+appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/io.github.bizeemark.SaddleUp.metainfo.xml
 %{python3} -m unittest discover -s tests
 
 %files
@@ -80,6 +85,7 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/saddle-up.desktop
 %{appdir}/saddleup/gui/app.py
 %{appdir}/saddleup/gui/__pycache__/app.*
 %{_datadir}/applications/saddle-up.desktop
+%{_datadir}/metainfo/io.github.bizeemark.SaddleUp.metainfo.xml
 %{_datadir}/icons/hicolor/*/apps/saddle-up.png
 
 %files cli
