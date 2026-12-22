@@ -75,7 +75,7 @@ that SIGTERM from daemon makes rclone unmount cleanly.
 
 Next:
 
-1. FreeBSD step 3: a FreeBSD VM (pve1) to try step 2 for real, then installing there
+1. FreeBSD step 3: a FreeBSD VM to try step 2 for real, then installing there
    (install.sh or a port/pkg: Python + PySide6 from pkg, polkit for pkexec, the app's
    askpass), and NFS through `mount_nfs` if wanted.
 2. Idea from the user: scheduled configuration backups (pick a folder, how often, how
