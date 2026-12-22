@@ -319,6 +319,61 @@ def ensure_folder(parent: QWidget, backend: Backend | None, jobs: "Async", path:
     jobs.run(lambda: backend.make_dir(path), lambda _r: on_ready(), failed)
 
 
+def ask_with_checks(parent: QWidget, title: str, text: str,
+                    checks: list[tuple[str, bool]], note: str = "",
+                    yes: str = "Yes") -> list[bool] | None:
+    """A yes/no question with checkboxes under it (and a grey note). Returns each box's
+    state, or None for No."""
+    dlg = QDialog(parent)
+    dlg.setWindowTitle(title)
+    label = QLabel(text)
+    label.setWordWrap(True)
+    boxes = []
+    layout = QVBoxLayout(dlg)
+    layout.addWidget(label)
+    for text_, checked in checks:
+        box = QCheckBox(text_)
+        box.setChecked(checked)
+        boxes.append(box)
+        layout.addWidget(box)
+    if note:
+        n = QLabel(note)
+        n.setWordWrap(True)
+        n.setStyleSheet("color: palette(placeholder-text);")
+        layout.addWidget(n)
+    buttons = QDialogButtonBox()
+    ok = buttons.addButton(yes, QDialogButtonBox.ButtonRole.AcceptRole)
+    buttons.addButton(QDialogButtonBox.StandardButton.Cancel)
+    ok.setDefault(True)
+    buttons.accepted.connect(dlg.accept)
+    buttons.rejected.connect(dlg.reject)
+    layout.addWidget(buttons)
+    dlg.resize(max(480, dlg.sizeHint().width()), dlg.sizeHint().height())
+    if dlg.exec() != QDialog.DialogCode.Accepted:
+        return None
+    return [b.isChecked() for b in boxes]
+
+
+def folders_check(removable: list[str], kept: list[tuple[str, str]]
+                  ) -> tuple[list[tuple[str, bool]], str]:
+    """The "also delete the empty folders" checkbox (unticked) and the note on kept ones."""
+    checks = []
+    if removable:
+        checks.append(("Also delete these empty folders above the mount folders: "
+                       + ", ".join(removable), False))
+    note = "\n".join(f"{d} is kept: {why}." for d, why in kept)
+    return checks, note
+
+
+def left_dirs_text(result: dict) -> str:
+    left = result.get("left_dirs") or []
+    if not left:
+        return ""
+    return ("These folders couldn't be removed:\n    "
+            + "\n    ".join(f"{x['dir']} ({x['why']})" for x in left)
+            + "\n\nClose anything open in them, then delete them with: sudo rmdir FOLDER")
+
+
 def kind_icon(kind: str) -> QIcon:
     return theme_icon(KIND_ICONS.get(kind, "folder-cloud"), "folder-cloud")
 
@@ -1838,20 +1893,22 @@ class MainWindow(QMainWindow):
         conn = self.current()
         if not conn:
             return
-        box = QMessageBox(QMessageBox.Icon.Question, "Remove connection",
-                          f"Remove '{conn.name}' and unmount its "
-                          f"{len(self.saved.get(conn.name, []))} mount(s)? Files on the remote "
-                          "aren't touched.", QMessageBox.StandardButton.Yes
-                          | QMessageBox.StandardButton.No, self)
+        saved = self.saved.get(conn.name, [])
         publine = self.backend.local_pubkey(conn.name)
-        check = None
+        checks = []
         if publine and conn.host:
-            check = QCheckBox(f"Also remove its key from {conn.user}@{conn.host}")
-            check.setChecked(True)
-            box.setCheckBox(check)
-        if box.exec() != QMessageBox.StandardButton.Yes:
+            checks.append((f"Also remove its key from {conn.user}@{conn.host}", True))
+        removable, kept = self.backend.cleanup_plan([m.dir for m in saved], exclude=conn.name)
+        folder_checks, note = folders_check(removable, kept)
+        answers = ask_with_checks(
+            self, "Remove connection",
+            f"Remove '{conn.name}' and unmount its {len(saved)} mount(s)? Their empty "
+            "mount folders are deleted too. Files on the remote aren't touched.",
+            checks + folder_checks, note, yes="Remove")
+        if answers is None:
             return
-        drop_key = bool(check and check.isChecked())
+        drop_key = bool(checks) and answers[0]
+        clean = bool(folder_checks) and answers[-1]
         key_error: list[str] = []
 
         def work():
@@ -1860,12 +1917,14 @@ class MainWindow(QMainWindow):
                     self.backend.remove_pubkey(conn, publine)
                 except BackendError as e:
                     key_error.append(str(e))
-            return self.backend.remove_connection(conn.name)
+            return self.backend.remove_connection(conn.name, clean=clean)
 
         def done(result):
             self.desired.pop(conn.name, None)
             self.backend.set_connection_base(conn.name, None)
             self.reload()
+            if left_dirs_text(result):
+                show_error(self, left_dirs_text(result), "Removed, with a leftover")
             pub = result.get("pubkey")
             if conn.kind in REVOKE_PAGES:
                 QMessageBox.information(
@@ -2239,13 +2298,30 @@ class MainWindow(QMainWindow):
             return
         mounts = list(self.desired.get(conn.name, []))
         secrets = dict(self.crypt_secrets.get(conn.name, {}))
+        # Removed mounts: offer to delete the empty folders above their mount folders
+        keep_dirs = {m.dir for m in mounts}
+        gone = [m.dir for m in self.saved.get(conn.name, []) if m.dir not in keep_dirs]
+        clean_dirs: list[str] = []
+        if gone:
+            removable, kept = self.backend.cleanup_plan(gone)
+            checks, note = folders_check(removable, kept)
+            if checks or note:
+                answers = ask_with_checks(
+                    self, "Apply changes",
+                    f"Apply the changes to '{conn.name}'? This removes "
+                    + ", ".join(gone) + " (the empty mount folder is deleted too).",
+                    checks, note, yes="Apply")
+                if answers is None:
+                    return
+                if checks and answers[0]:
+                    clean_dirs = gone
 
         def done(result):
             self.crypt_secrets.pop(conn.name, None)
             self.applied(conn.name, mounts, result)
 
-        self.jobs.run(lambda: self.backend.apply(conn.name, mounts, secrets), done,
-                      busy="Applying (asks for your password)…")
+        self.jobs.run(lambda: self.backend.apply(conn.name, mounts, secrets, clean_dirs),
+                      done, busy="Applying (asks for your password)…")
 
     def applied(self, name: str, mounts: list, result: dict):
         """After apply: reload, then say what didn't work."""
@@ -2266,6 +2342,8 @@ class MainWindow(QMainWindow):
         elif result.get("readable") is False:
             problems.append("The key works, but rclone couldn't read the first remote "
                             "folder. Check that it exists.")
+        if left_dirs_text(result):
+            problems.append(left_dirs_text(result))
         if result.get("busy"):
             problems.append("These folders are in use (a file or window is open in "
                             "them), so they couldn't restart and still use the old "

@@ -241,6 +241,9 @@ the 5-hour usage limit). See BRIEF.md for the plan. **All five build steps are d
   script, which only refuses the top-level folders themselves).
 
 ## Untested (needs real Fedora / root)
+- Folder cleanup on Remove connection / Remove mount (at Apply) / CLI `--clean-folders`
+  (common.cleanup_plan; helper rmdir only; busy mount folders retried, leftovers
+  reported). Tested in the sandbox and offscreen; not yet with real mounts and pkexec.
 - More → Preferences (default folder for new mounts, `~/.config/saddle-up/settings.json`;
   helper `make-dir` creates a missing one after the user agrees). Tested offscreen with the
   demo backend and unit tests; not yet with pkexec on a real system or on Atomic (where

@@ -9,9 +9,11 @@ remote is reachable and stops them when it isn't.
 
 from __future__ import annotations
 
+import errno
 import os
 import shlex
 import subprocess
+import time
 
 from . import common as c
 from .common import Mount, Paths
@@ -130,6 +132,29 @@ fi
 """
 
 
+def remove_mount_folder(mount_dir: str, tries: int = 6, wait: float = 0.5) -> str:
+    """rmdir a former mount folder. Something still mounted there (a window open in it
+    while its automount was being stopped can leave systemd's autofs placeholder) is
+    unmounted lazily and the rmdir tried again for a few seconds. Returns why it's
+    still there, or "" when it's gone."""
+    for attempt in range(tries):
+        try:
+            os.rmdir(mount_dir)
+            return ""
+        except FileNotFoundError:
+            return ""
+        except OSError as e:
+            if e.errno in (errno.ENOTEMPTY, errno.EEXIST):
+                return "it isn't empty"
+            if e.errno != errno.EBUSY:
+                return e.strerror or str(e)
+        if is_mounted(mount_dir):
+            run(["umount", "-l", mount_dir], timeout=20)
+        if attempt < tries - 1:
+            time.sleep(wait)
+    return "it's still in use"
+
+
 # ---------------------------------------------------------------- the mount system
 
 class SystemdMounts:
@@ -178,7 +203,9 @@ class SystemdMounts:
                                                      label))
         return su, su
 
-    def remove(self, mount_dir: str) -> None:
+    def remove(self, mount_dir: str) -> str:
+        """Stop and delete one mount's units, then its (empty) folder. Returns why the
+        folder is still there ("" when it's gone)."""
         mu, au, su = (c.mount_unit(mount_dir), c.automount_unit(mount_dir),
                       c.service_unit(mount_dir))
         systemctl("disable", "--now", au, su)
@@ -188,10 +215,7 @@ class SystemdMounts:
             run(["umount", "-l", mount_dir], timeout=20)
         for unit in (au, mu, su):
             remove_file(self._unit(unit))
-        try:
-            os.rmdir(mount_dir)
-        except OSError:
-            pass
+        return remove_mount_folder(mount_dir)
 
     def reload(self) -> None:
         systemctl("daemon-reload")

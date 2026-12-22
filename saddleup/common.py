@@ -373,6 +373,65 @@ def mount_base(settings: dict | None = None) -> str:
         return LOCAL_BASE
 
 
+# ---------------------------------------------------------------- folder cleanup
+#
+# When mounts are removed, their (empty) mount folders go. On request, so do the empty
+# folders above them, up to the first one that holds anything else, is protected, or is
+# kept (the default folder for new mounts, or a connection's own one). Only ever rmdir.
+
+MOUNT_BASE_KEEP_REASON = "it's your default folder for new mounts"
+
+
+def home_dirs() -> set[str]:
+    import pwd
+    return {p.pw_dir.rstrip("/") for p in pwd.getpwall() if p.pw_dir.startswith("/")}
+
+
+def is_protected_dir(path: str) -> bool:
+    """Folders folder cleanup never removes, even when empty."""
+    path = path.rstrip("/") or "/"
+    if path in SYSTEM_DIRS or path in MOUNT_BASE_OK or path == "/var/home":
+        return True
+    if any(path.startswith(tree + "/") for tree in SYSTEM_TREES):
+        return True
+    return path in home_dirs()
+
+
+def _parents(path: str) -> list[str]:
+    out = []
+    path = posixpath.dirname(path.rstrip("/"))
+    while path and path != "/":
+        out.append(path)
+        path = posixpath.dirname(path)
+    return out
+
+
+def cleanup_plan(dirs: list[str], keep: dict[str, str]) -> tuple[list[str], list[tuple[str, str]]]:
+    """For mount folders about to be removed: (folders above them that would then be
+    empty, deepest first; [(folder, why it's kept)] for ones that would be empty but are
+    kept). Folders that can't be listed, hold anything else or are protected end the walk
+    up quietly."""
+    going = {d.rstrip("/") for d in dirs}
+    candidates = sorted({p for d in going for p in _parents(d)},
+                        key=lambda p: (-p.count("/"), p))
+    removable: list[str] = []
+    kept: list[tuple[str, str]] = []
+    for p in candidates:
+        if p in going or is_protected_dir(p):
+            continue
+        try:
+            entries = os.listdir(p)
+        except OSError:
+            continue
+        if all(posixpath.join(p, e) in going for e in entries):
+            if p in keep:
+                kept.append((p, keep[p]))
+                continue
+            going.add(p)
+            removable.append(p)
+    return removable, kept
+
+
 def connection_base_override(name: str, settings: dict | None = None) -> str | None:
     """A connection's own folder for new mounts ("connection_bases" in settings.json),
     or None when it uses the default (or the saved one is invalid)."""

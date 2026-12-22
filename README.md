@@ -144,6 +144,17 @@ this computer (`restrict` lines ending `rclone-<name>@<this computer>`), so re-c
 connection doesn't pile up keys. **Remove connection** offers to remove the key too.
 Other keys in the file are never touched.
 
+**Folders left behind:** removing a mount (or a whole connection) deletes its empty mount
+folder. A checkbox, unticked by default, also deletes the empty folders above it: with
+`/data/backups/nas` removed, `/data/backups` and `/data` go too if nothing else is in them.
+It stops at the first folder holding anything else, never touches system folders,
+`/var/mnt`, `/mnt`, `/media`, `/srv` or home folders, and keeps your default folder for new
+mounts and connections' own Mount folders (saying so). It only ever deletes empty folders.
+For **Remove mount** the question comes when you click **Apply changes**; in the terminal,
+`saddle-up-cli remove` and `remove-mount` ask, or take `--clean-folders`. A folder that's
+still in use (a window open in it) is retried for a few seconds, and if it still can't be
+deleted the app tells you which one and why.
+
 ### Other storage
 
 **New connection** → pick the Type. SMB, WebDAV/Nextcloud, S3 and Backblaze B2 ask for an

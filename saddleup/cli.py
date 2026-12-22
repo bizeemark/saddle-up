@@ -426,12 +426,31 @@ class CLI:
         else:
             ok(f"'{name}' is ready")
 
-    def cmd_remove(self, name: str, keep_key: bool = False) -> None:
+    def ask_clean(self, dirs: list[str], clean: bool, exclude: str | None = None) -> bool:
+        """Should the empty folders above these (removed) mount folders go too? Asked when
+        there's a terminal and --clean-folders wasn't given; kept folders are explained."""
+        removable, kept = self.b.cleanup_plan(dirs, exclude)
+        for d, why in kept:
+            say(f"  {d} is kept: {why}.")
+        if not removable or clean or not sys.stdin.isatty():
+            return clean and bool(removable)
+        return yes_no("Also delete these empty folders above the mount folders: "
+                      + ", ".join(removable) + "?", False)
+
+    def report_left(self, result: dict) -> None:
+        for x in result.get("left_dirs") or []:
+            warn(f"Couldn't remove {x['dir']} ({x['why']}); delete it later with "
+                 f"'sudo rmdir {x['dir']}'.")
+        for d in result.get("removed_dirs") or []:
+            ok(f"Removed the empty folder {d}")
+
+    def cmd_remove(self, name: str, keep_key: bool = False, clean: bool = False) -> None:
         conn = self.find(name)
         if sys.stdin.isatty() and not yes_no(
-                f"Remove '{name}' and unmount its {len(conn.mounts)} mount(s)? Files on the "
-                "remote aren't touched."):
+                f"Remove '{name}' and unmount its {len(conn.mounts)} mount(s)? Their empty "
+                "mount folders are deleted too. Files on the remote aren't touched."):
             return
+        clean = self.ask_clean([m.dir for m in conn.mounts], clean, exclude=name)
         publine = self.b.local_pubkey(name)
         if publine and conn.is_ssh and not keep_key:
             try:
@@ -439,15 +458,17 @@ class CLI:
                 ok(f"Removed its key from {conn.user}@{conn.host}")
             except BackendError as e:
                 warn(f"Couldn't remove its key from {conn.host}: {e}")
-        self.b.remove_connection(name)
+        result = self.b.remove_connection(name, clean=clean)
         self.b.set_connection_base(name, None)
         ok(f"Removed '{name}'")
+        self.report_left(result)
 
     # ---------------------------------------------------------- mounts
     def apply(self, name: str, mounts: list[Mount], doing: str = "Applying",
-              secrets: dict | None = None) -> None:
+              secrets: dict | None = None, clean_dirs: list[str] | None = None) -> None:
         say(f"{doing} (sudo)…")
-        result = self.b.apply(name, mounts, secrets)
+        result = self.b.apply(name, mounts, secrets, clean_dirs)
+        self.report_left(result)
         if result.get("key_ok") is False:
             warn("The connection's key, password or sign-in isn't accepted, so the mounts "
                  f"can't connect. Check it with 'saddle-up-cli edit {name}'.")
@@ -640,10 +661,11 @@ class CLI:
         self.apply(conn.name, [new if x.dir == m.dir else x for x in conn.mounts],
                    secrets={m.dir: secret} if secret else None)
 
-    def cmd_remove_mount(self, local: str) -> None:
+    def cmd_remove_mount(self, local: str, clean: bool = False) -> None:
         conn, m = self.find_mount(local)
+        clean = self.ask_clean([m.dir], clean)
         self.apply(conn.name, [x for x in conn.mounts if x.dir != m.dir],
-                   f"Removing {m.dir}")
+                   f"Removing {m.dir}", clean_dirs=[m.dir] if clean else None)
 
     def cmd_toggle(self, local: str, on: bool) -> None:
         _conn, m = self.find_mount(local)
@@ -891,6 +913,8 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("name")
     r.add_argument("--keep-key", action="store_true",
                    help="leave its key in the remote's authorized_keys")
+    r.add_argument("--clean-folders", action="store_true",
+                   help="also delete the empty folders above its mount folders")
 
     def mount_opts(sp, ro_flags=True):
         if ro_flags:
@@ -922,7 +946,10 @@ def parser() -> argparse.ArgumentParser:
     cl.add_argument("local")
     cl.add_argument("remote", nargs="?")
     cl.add_argument("new_local", nargs="?")
-    sub.add_parser("remove-mount", help="remove a mount").add_argument("local")
+    rm = sub.add_parser("remove-mount", help="remove a mount")
+    rm.add_argument("local")
+    rm.add_argument("--clean-folders", action="store_true",
+                    help="also delete the empty folders above its mount folder")
     sub.add_parser("mount", help="mount now").add_argument("local")
     sub.add_parser("unmount", help="unmount now").add_argument("local")
     sub.add_parser("logs", help="a mount's log").add_argument("local")
@@ -958,7 +985,7 @@ def main(argv: list[str] | None = None, backend: Backend | None = None) -> int:
         elif cmd == "rename":
             cli.cmd_rename(args.name, args.new_name)
         elif cmd == "remove":
-            cli.cmd_remove(args.name, args.keep_key)
+            cli.cmd_remove(args.name, args.keep_key, args.clean_folders)
         elif cmd == "add-mount":
             cli.cmd_add_mount(args.name, args.remote, args.local, args.read_only,
                               args.refresh, args.cache, args.encrypted, args.hide_crypt)
@@ -968,7 +995,7 @@ def main(argv: list[str] | None = None, backend: Backend | None = None) -> int:
         elif cmd == "clone-mount":
             cli.cmd_clone_mount(args.local, args.remote, args.new_local)
         elif cmd == "remove-mount":
-            cli.cmd_remove_mount(args.local)
+            cli.cmd_remove_mount(args.local, args.clean_folders)
         elif cmd in ("mount", "unmount"):
             cli.cmd_toggle(args.local, cmd == "mount")
         elif cmd == "logs":

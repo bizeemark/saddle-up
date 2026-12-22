@@ -218,6 +218,29 @@ class Backend:
         if new != settings:
             c.save_settings(new)
 
+    def connection_bases(self) -> dict[str, str]:
+        """Every connection's own folder for new mounts: {name: folder}."""
+        bases = c.load_settings().get("connection_bases")
+        out = {}
+        for name in bases if isinstance(bases, dict) else {}:
+            folder = c.connection_base_override(name, {"connection_bases": bases})
+            if folder:
+                out[name] = folder
+        return out
+
+    def cleanup_keep(self, exclude: str | None = None) -> dict[str, str]:
+        """Folders folder cleanup keeps, with why: the default folder for new mounts and
+        each connection's own one (except exclude's, when that connection is going)."""
+        keep = {self.mount_base(): c.MOUNT_BASE_KEEP_REASON}
+        for name, folder in self.connection_bases().items():
+            if name != exclude:
+                keep.setdefault(folder, f"it's the Mount folder for '{name}'")
+        return keep
+
+    def cleanup_plan(self, dirs: list[str], exclude: str | None = None):
+        """(empty folders above dirs that would go, [(folder, why it's kept)])."""
+        return c.cleanup_plan(dirs, self.cleanup_keep(exclude))
+
     def rename_connection_base(self, old: str, new: str) -> None:
         override = self.connection_base_override(old)
         self.set_connection_base(old, None)
@@ -229,9 +252,11 @@ class Backend:
             "name": name, "host": host, "port": port, "user": user, "host_keys": host_keys})
 
     def apply(self, name: str, mounts: list[Mount],
-              crypt_secrets: dict[str, tuple[str, str]] | None = None) -> dict:
+              crypt_secrets: dict[str, tuple[str, str]] | None = None,
+              clean_dirs: list[str] | None = None) -> dict:
         """crypt_secrets: {mount dir: (password, salt)} for encrypted mounts whose
-        password is new or changed; others keep the saved one."""
+        password is new or changed; others keep the saved one. clean_dirs: removed mount
+        folders whose empty parent folders go too."""
         rows = []
         for m in mounts:
             d = m.to_dict()
@@ -242,7 +267,10 @@ class Backend:
                 else:
                     d["crypt_password"], d["crypt_salt"] = secret
             rows.append(d)
-        return self.run_helper("apply", data={"name": name, "mounts": rows})
+        data: dict = {"name": name, "mounts": rows}
+        if clean_dirs:
+            data.update(clean_parents=list(clean_dirs), keep=self.cleanup_keep())
+        return self.run_helper("apply", data=data)
 
     def crypt_check(self, conn: Connection, remote: str, mode: str, password: str,
                     salt: str) -> list[str]:
@@ -277,8 +305,10 @@ class Backend:
                                    + (cat.stderr.strip().splitlines() or [""])[-1])
         return names[:8]
 
-    def remove_connection(self, name: str) -> dict:
-        result = self.run_helper("remove-connection", name)
+    def remove_connection(self, name: str, clean: bool = False) -> dict:
+        """clean: also remove the empty folders above its mount folders."""
+        data = {"clean_parents": True, "keep": self.cleanup_keep(exclude=name)} if clean else {}
+        result = self.run_helper("remove-connection", name, data=data)
         try:
             os.unlink(self.user_drive_conf(name))
         except FileNotFoundError:
@@ -916,6 +946,9 @@ class FakeBackend(Backend):
 
     def connection_base_override(self, name):
         return self._demo_bases.get(name)
+
+    def connection_bases(self):
+        return dict(self._demo_bases)
 
     def set_connection_base(self, name, path):
         self._demo_bases = dict(c.set_connection_base(

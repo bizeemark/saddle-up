@@ -13,7 +13,8 @@ A mount system for another platform provides the same methods:
     install(name, mount, kind, mode, label, flags, details, rclone_bin, adopted)
                                write the config for one mount; returns (start, stop)
                                handles that activate() and the network hook use
-    remove(dir)                stop and delete everything for one mount
+    remove(dir)                stop and delete everything for one mount, folder included;
+                               returns why the folder is still there ("" when gone)
     reload()                   make the service manager read the changed config
     activate(kind, mode, [(mount, (start, stop))]) -> list of folders still busy
     set_network_hook(name, host, port, dirs, starts, stops, kind)

@@ -12,7 +12,7 @@ input, and prints one JSON object on stdout: {"ok": true, ...} or {"ok": false, 
                                                                "refresh","cache"}]}
     saddle-up-helper test NAME
     saddle-up-helper adopt-legacy         (move the NAS installer's mounts in)
-    saddle-up-helper remove-connection NAME
+    saddle-up-helper remove-connection NAME  < {"clean_parents"?,"keep"?:{dir: why}}
     saddle-up-helper ensure-deps
     saddle-up-helper fix-permissions
     saddle-up-helper logs NAME DIR
@@ -25,6 +25,7 @@ The files it writes match the terminal script installer-rclone-sftp-mount.sh.
 from __future__ import annotations
 
 import base64
+import errno
 import json
 import os
 import pwd
@@ -439,12 +440,21 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
         if is_mounted(m.dir):
             raise HelperError(f"Something is already mounted at {m.dir}.")
 
-    removed = []
+    removed, left = [], []
     for m in old:
         if m.dir not in seen:
-            ms.remove(m.dir)
+            why = ms.remove(m.dir)
+            if why:
+                left.append({"dir": m.dir, "why": why})
             remove_file(exclude_file(paths, name, m))
             removed.append(m.dir)
+    clean_asked = data.get("clean_parents")
+    clean = isinstance(clean_asked, list) and bool(clean_asked)
+    parents_removed = []
+    if clean:
+        dirs = [d for d in removed if d in set(clean_asked)]
+        parents_removed, more = clean_parents(dirs, cleanup_keep(data))
+        left += more
 
     rclone_bin = shutil.which("rclone") or "/usr/bin/rclone"
     start_units, stop_units = [], []
@@ -488,7 +498,8 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
 
     result = {"name": name, "mode": mode, "mounts": [m.to_dict() for m in wanted],
               "removed": removed, "busy": busy, "kind": kind,
-              "key_ok": connection_works(paths, name), "readable": None}
+              "key_ok": connection_works(paths, name), "readable": None,
+              **removal_report(left, parents_removed, clean)}
     if wanted and result["key_ok"] and kind == "nfs":
         result["readable"] = nfs_listable(wanted[0].dir)
     elif wanted and result["key_ok"]:
@@ -498,17 +509,69 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
     return result
 
 
-def cmd_remove_connection(name: str) -> dict:
+def cleanup_keep(data: dict) -> dict[str, str]:
+    """Folders the caller wants kept, with why: {folder: reason} (validated)."""
+    keep = {}
+    raw = data.get("keep") if isinstance(data.get("keep"), dict) else {}
+    for folder, why in raw.items():
+        try:
+            folder = c.validate_mount_base(folder)
+        except ValidationError:
+            continue
+        keep[folder] = why if isinstance(why, str) and len(why) < 200 else "kept"
+    return keep
+
+
+def clean_parents(dirs: list[str], keep: dict[str, str]) -> tuple[list[str], list[dict]]:
+    """rmdir the empty folders above removed mount folders (see common.cleanup_plan).
+    Returns (removed, [{"dir", "why"}] for ones that couldn't go)."""
+    removable, _kept = c.cleanup_plan(dirs, keep)
+    removed, left, failed = [], [], set()
+    for d in removable:                      # deepest first
+        if any(f.startswith(d + "/") for f in failed) or \
+                any(x.startswith(d + "/") and os.path.lexists(x) for x in dirs):
+            failed.add(d)                    # a folder inside it is still there
+            continue
+        try:
+            os.rmdir(d)
+            removed.append(d)
+        except OSError as e:
+            failed.add(d)
+            left.append({"dir": d, "why": "it isn't empty"
+                         if e.errno in (errno.ENOTEMPTY, errno.EEXIST)
+                         else (e.strerror or str(e))})
+    return removed, left
+
+
+def removal_report(left: list[dict], removed: list[str], clean: bool) -> dict:
+    out: dict = {}
+    if left:
+        out["left_dirs"] = left
+    if clean:
+        out["removed_dirs"] = removed
+    return out
+
+
+def cmd_remove_connection(name: str, data: dict | None = None) -> dict:
+    data = data or {}
     paths = Paths()
     ms = mountsys.current(paths)
     name = c.validate_name(name)
     mounts, _ = c.read_mounts(paths, name)
     ms.clear_network_hook(name)
+    left = []
     for m in mounts:
-        ms.remove(m.dir)
+        why = ms.remove(m.dir)
+        if why:
+            left.append({"dir": m.dir, "why": why})
         remove_file(exclude_file(paths, name, m))
     ms.reload()
     ms.finish()
+    clean = bool(data.get("clean_parents"))
+    removed = []
+    if clean:
+        removed, more = clean_parents([m.dir for m in mounts], cleanup_keep(data))
+        left += more
     pub = ""
     if os.path.exists(paths.key(name) + ".pub"):
         with open(paths.key(name) + ".pub", encoding="utf-8") as f:
@@ -517,7 +580,8 @@ def cmd_remove_connection(name: str) -> dict:
               paths.known_hosts(name), paths.mounts_file(name), paths.info(name)):
         remove_file(p)
     shutil.rmtree(paths.cache_dir(name), ignore_errors=True)
-    return {"name": name, "removed_mounts": [m.dir for m in mounts], "pubkey": pub}
+    return {"name": name, "removed_mounts": [m.dir for m in mounts], "pubkey": pub,
+            **removal_report(left, removed, clean)}
 
 
 def cmd_rename(data: dict) -> dict:
@@ -883,7 +947,7 @@ def main(argv: list[str] | None = None) -> int:
         elif cmd == "apply":
             result = cmd_apply(read_input())
         elif cmd == "remove-connection" and len(args) == 1:
-            result = cmd_remove_connection(args[0])
+            result = cmd_remove_connection(args[0], read_input())
         elif cmd == "ensure-deps":
             result = cmd_ensure_deps()
         elif cmd == "make-dir":
