@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Saddle Up!
+GenericName=Network drive mount manager
+Comment=Mount folders from other machines (SSH, NFS, SMB, WebDAV) and cloud storage
+Exec=saddle-up
+Icon=saddle-up
+Categories=System;Network;Utility;
+Keywords=saddle up;rclone;nfs;mount manager;google drive;gdrive;onedrive;dropbox;nextcloud;webdav;smb;samba;s3;backblaze;sftp;ssh;mount;nas;network;share;

@@ -1,0 +1,13 @@
+#!/usr/bin/python3
+"""Start Saddle Up. Add --demo to try the window with sample data."""
+import os
+import sys
+
+here = os.path.dirname(os.path.realpath(__file__))
+if not os.path.isdir(os.path.join(here, "saddleup")):
+    here = os.path.dirname(here)
+sys.path.insert(0, here)
+
+from saddleup.gui.app import main  # noqa: E402
+
+sys.exit(main())

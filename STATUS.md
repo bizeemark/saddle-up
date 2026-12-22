@@ -1,0 +1,216 @@
+# Build status
+
+## Where we left off (2026-12-21, picking up next on the desktop)
+
+Done and confirmed on the laptop: Saddle Up installed (old "rclone Mount Manager" install
+removed), icon showing, SSH connections working (devbox, server), folder browsing,
+replacing a mount at the same folder, and authorized_keys cleanup.
+
+Built but not yet tried for real:
+
+1. **Google Drive** (commit 80d32a1). First make a Desktop-app client ID
+   (docs/google-client-id.md; an existing Cloud Console project can be reused). Then
+   reinstall on the laptop and run README checklist steps 10-15.
+2. **desktop** (Fedora 45, possibly Atomic/Kinoite): Saddle Up has never run there.
+   - First the NFS fix from earlier: disable/stop and delete
+     `var-mnt-\x20projects.{automount,mount}` from /etc/systemd/system, run
+     `rmdir "/var/mnt/ projects"`, then rerun
+     `scripts/installer-nfs-mounts-install-and-network-setup-ipv6-p2p.sh`.
+   - Then copy the saddle-up folder over and run `sudo bash install.sh`. On Atomic it
+     installs packages with `rpm-ostree --apply-live` and uses one always-on service per
+     mount, not automounts (README: "From source: Atomic Fedora / Kinoite").
+   - Add a `devbox` connection (192.168.1.20, user alex) in the app. This replaces running
+     `scripts/installer-rclone-sftp-mount.sh` there.
+
+**Update later on 2026-12-21, on the desktop:** Saddle Up installed from a git clone, and a
+Google Drive connection (`gdrive`, My Drive, reusing an existing client ID) works: browsing,
+creating and deleting files. Then added the **Google Docs** connection setting (browser
+links by default; also web-page links, Office files or hidden), because Docs didn't open from the
+mount. To try it: `git pull`, `sudo bash install.sh`, Edit `gdrive` and save (that restarts
+its mounts with the new option), then README checklist step 15. Confirmed on real Drive: browser links and Hide them. Office files and web-page links not tried. Later the user confirmed everything works on the desktop: devbox, gdrive and server (192.168.1.22, /home) connections, mounts in automount mode.
+
+## Round 3 (2026-12-21, built on the dev VM; not yet tried on a real system)
+
+Asked for: ideas 3-6 plus a headless mode, and the NAS mounts editable (not read-only),
+and the terminal script on the app's permissions (that answers both old questions).
+
+- **Storage types:** SMB, WebDAV/Nextcloud, OneDrive, Dropbox, S3-compatible, Backblaze B2
+  (`common.STORAGE_TYPES`; helper `prepare-remote`). The app's browse copies moved from
+  `~/.config/saddle-up/drive/` to `remotes/` (moved automatically on first use).
+- **Per mount:** cache size (5th column of `<name>.mounts`), Edit mount dialog.
+- **Test** (helper `test NAME`), storage used/free in the header.
+- **More menu:** Flatpak access, export/import (no secrets), move the NAS mounts in
+  (helper `adopt-legacy`, plus a blue banner when they're found).
+- **saddle-up-cli:** menus with no arguments, commands otherwise; uses sudo.
+  `install.sh --cli-only` for machines without a desktop.
+- **Terminal scripts** (backups of the old versions were in this session's
+  scratchpad only):
+  - `installer-rclone-sftp-mount.sh`: app permissions (dir 755, conf/known_hosts/pub/mounts
+    644, key 600), cache column (asks for it), refuses non-SSH connections.
+  - The NAS installer script: rewritten to write the app's layout as connection
+    `fileserver`, moving the old key over; keeps mounts added in the app. Tried in a sandbox
+    with stub commands (migration, permissions, rerun keeps app edits), not on the laptop.
+
+Tests: 63 unit tests (CLI included) and the GUI smoke test pass. Untested for real: every
+new storage type against a real server or account, OneDrive's drive lookup, `rclone about`
+output, the Flatpak override, the CLI over sudo, both scripts as root. README checklist
+steps 17-24 cover these.
+
+**Encrypted folders** (later the same day): OneDrive sign-in confirmed working on the desktop.
+Then added per-mount rclone crypt for TrueNAS Cloud Sync's Remote Encryption: Mount.crypt
+("standard"/"off", 6th column of `<name>.mounts`), one `[<name>--xxxxxxxx]` crypt remote
+per mount in the root-only conf (kept when the connection is edited), read-only by default
+with a warning to make it writable, a Check button (runs as the user on the app's copy).
+Not for SSH connections. The terminal scripts' 5-column format ignores the 6th column
+(they only touch SSH connections, which can't be encrypted). Untested against TrueNAS's
+real encrypted folders: README checklist step 25.
+
+Encrypted mount confirmed working on the desktop. Then added Mount.hide_crypt (7th column
+"hide"): a plain mount can hide folders that have their own encrypted mount, via an
+exclude-from file per mount. Off by default (the user's choice). Confirmed working on the desktop.
+
+**NFS** (same day): new connection type `nfs` (STORAGE_TYPES entry with no rclone
+type; conf is a comment). Plain Type=nfs .mount + .automount (idle 0) units in every mode,
+Description "Saddle Up NFS Mount: …" marks them as ours. Dispatcher checks port 2049 and
+`umount -f -l`s nfs/nfs4 when the server's gone. Test: port + `timeout ls` of each mount.
+Browse: showmount export tree, real folders inside mounted shares. Move-in:
+`legacy_nfs()` finds unmarked Type=nfs units (grouped by server), `adopt-nfs` makes the
+connection, rewrites the units (disables the old boot enable), drops `99-nfs-automount`
+once none are left. Untested on real NFS: README checklist 27–28.
+
+**Rename + title** (same day): edit-mount browse fixed and confirmed on the desktop. New
+helper `rename` (moves conf/key/known_hosts/info/mounts/cache, renames [old] and crypt
+[old--xxxx] sections and SSH key paths, drops the old dispatcher, rewrites units via
+cmd_apply). Edit dialog's name is editable; name-only edits just rename. Window title
+"Saddle Up! — network drive mount manager" (launcher Name "Saddle Up!" too).
+
+**Generic examples + option picker** (same day): placeholders no longer use the
+user's own names/addresses. NFS options: NFS_OPTION_SPECS (parse/build round trip,
+unknown options kept as "other"), NfsOptionsDialog (checkbox + value box per option,
+presets, ? per option, preview). Field.help and FORM_HELP explain every form; GUI "What do
+these mean?" buttons, CLI "?" at prompts. Demo/screenshot data made generic too (laptop, nas, office-pc,
+alex, 192.168.1.x).
+
+**Clone mount** (same day, after the options picker was confirmed working on the
+desktop): AddMountDialog(template=…) copies a mount's settings, opens its parent folder
+with it selected; Clone mount… button and a right-click menu on the mount list; an
+encrypted clone sends crypt_copy_from so the helper copies the password and salt. CLI
+clone-mount / menu p.
+
+**GitHub** (same day, after Clone mount was confirmed on the desktop): pushed to the private
+repo github.com/bizeemark/saddle-up (origin, branch master). The desktop's clone now
+pulls from GitHub too (gh auth login, remote switched).
+
+**Copy key** (2026-12-22): for remotes that only take keys, where the app can't add its key
+by logging in with yours. GUI: TextDialog takes an optional `copy` line, and the "Add the
+key yourself" and "Removed" dialogs get a **Copy key** button that copies only the
+`restrict ssh-ed25519 …` line (563998a). CLI: after printing the line, `offer_copy` asks
+"Copy the key to the clipboard?" (only at a terminal); `copy_to_clipboard` tries wl-copy,
+then xclip/xsel, then an OSC 52 request to the terminal, which also works over SSH where the
+terminal allows it (225e0aa). Tested offscreen (GUI, PySide6 in a scratch venv) and with
+stand-in clipboard tools (6 new CLI tests, 86 in all, plus the smoke test). Not yet tried on
+a real desktop clipboard or over SSH.
+
+**Going public + COPR packaging** (2026-12-22, prepared; not yet published): the plan is
+a public GitHub repo with fresh history (the old 37 commits held personal paths, addresses
+and hostnames; full backup in `../saddle-up-history-2026-12-22.bundle`, next to this
+folder on the dev machine) and a Fedora COPR repo so Discover/dnf/rpm-ostree deliver
+updates. Done locally: BRIEF.md dropped, personal references made generic, BSD-3-Clause
+LICENSE (holder "bizeemark"; icon credited to Gemini in the README), version 1.0.0
+(`saddleup/__init__.py`, must match `saddle-up.spec`). `saddle-up.spec` makes two noarch
+packages: `saddle-up-cli` (helper, CLI, shared code in /usr/libexec/saddle-up) and
+`saddle-up` (window, menu entry, icons; needs python3-pyside6). `.copr/Makefile` builds
+the SRPM from the commit, Release = commit count + hash, so each push is a newer package.
+The app now runs the helper from its own install (`backend.default_helper()`: /usr/libexec
+for the RPM, /usr/local for install.sh); install.sh refuses to run when the package is
+installed; the menu entry moved to `data/saddle-up.desktop`. Test-built with rpm 6 on
+the dev VM (SRPM via the Makefile, both RPMs, %check ran all 86 tests). Not yet built in
+real COPR/mock or installed on Fedora.
+
+Still to do: (1) replace the GitHub history with one fresh commit and make the repo
+public; (2) the user creates the COPR project `saddle-up` (Fedora account, then
+copr.fedorainfracloud.org: chroots fedora-45 x86_64 etc., package from SCM, clone URL
+the GitHub repo, build method "make srpm", GitHub webhook for builds on push);
+(3) on the laptop and desktop: `sudo bash uninstall.sh`, then install the package
+(README "Install from COPR").
+
+Old questions, now answered: the NAS mounts become an editable `fileserver` connection
+(Move them in), and the terminal scripts use the app's permissions.
+
+
+Built 2026-12-21 on the dev VM in one run (started late morning, not 9 PM; finished at about 7% of
+the 5-hour usage limit). See BRIEF.md for the plan. **All five build steps are done.**
+
+## Done
+- Step 1: project setup (git, .gitignore, venv with PySide6).
+- Step 2: root helper (`saddleup/helper.py`, entry `bin/saddle-up-helper`) and shared state code
+  (`saddleup/common.py`). 26 unit tests pass (`python3 -m unittest discover -s tests`),
+  run unprivileged with stub systemctl/ssh/rclone/findmnt: prepare, apply/remove/re-apply,
+  conflicts, validation, old-unit import, Atomic service mode, dispatcher, remove-connection,
+  fix-permissions, logs.
+
+- Step 3: GUI (`saddleup/gui/app.py`, `saddleup/gui/backend.py`, launcher `bin/saddle-up`,
+  `--demo` shows sample data and changes nothing). Main window with connections, mounts table
+  and live status (refreshed every 5 s), add-mount folder browser, new/edit connection
+  setup (reachability → host key check → rclone install if missing → helper → key on the
+  remote), apply/discard, mount/unmount, log viewer, remove connection, unlock banner.
+  2 more unit tests drive the real backend through the helper (28 total).
+- Offscreen smoke test (`tests/smoke_gui.py`) passes and saves screenshots to
+  `docs/screenshots/`. (Icons are blank there because the dev VM has no icon theme; KDE's Breeze
+  fills them in.)
+
+- Step 4: `install.sh` (deps via dnf, or rpm-ostree --apply-live on Atomic; root-owned copy in
+  /usr/local/libexec/saddle-up; launcher; menu entry; mount.rclone helper;
+  fix-permissions for existing connections), `uninstall.sh`, `README.md` with install steps
+  and a testing checklist for the laptop. Both scripts pass `bash -n`; neither has been run
+  (they need root on Fedora).
+
+- Step 5: smoke test and screenshots (see step 3). Final review: editing a connection now
+  re-applies its mounts so they pick up a changed address; pyflakes is clean; 28 unit tests
+  and the smoke test pass.
+
+## Next (for the user, on the laptop)
+1. Copy or clone this folder to the laptop and run `sudo bash install.sh`.
+2. Work through the "Testing checklist for the laptop" in README.md.
+3. Report anything that fails; the likeliest problems are in the Untested list below.
+
+## Design decisions made during the build
+- **Non-secret files are world-readable** (`/etc/rclone` 755; `.conf`, `.mounts`,
+  `known_hosts_*`, `.pub` 644; private keys stay 600), so the GUI can show connections
+  without asking for a password. The terminal installer still makes them root-only, so the
+  GUI shows an "Unlock" button (`saddle-up-helper fix-permissions`) when that has happened.
+- Browsing remote folders and installing the key run **as the user** over their own SSH
+  access (with ksshaskpass for prompts), not through the helper.
+- Mount/unmount buttons use plain `systemctl start/stop`, which asks for the password through
+  KDE's own polkit prompt and remembers it for a few minutes.
+- The helper refuses mount folders inside /etc, /usr, /boot, /run etc. (stricter than the
+  script, which only refuses the top-level folders themselves).
+
+## Untested (needs real Fedora / root)
+- install.sh / uninstall.sh (need root on Fedora). The Fedora package name
+  `python3-pyside6` is assumed.
+- pkexec prompts, the KDE polkit prompt for Mount now/Unmount, ksshaskpass for key install.
+- Real mounts, status changes, the dispatcher on Wi-Fi changes, Atomic service mode.
+- Reading the journal as the user (falls back to the helper if not allowed).
+- The README's testing checklist covers all of these.
+
+## Questions
+- Should the app also show the NAS installer's mounts (`/etc/rclone/rclone.conf`, remote
+  `fileserver`) read-only, so everything is in one place? Right now it ignores them, and only
+  refuses to reuse their folders.
+- Should the terminal installer also switch to the world-readable permissions above, so the
+  two never disagree? (Left untouched for now, as the brief says.)
+
+## Google Drive (added 2026-12-21)
+
+- Connections have a type: SSH or Google Drive. Drive connections: `<name>.conf` (root-only,
+  holds the token; written by `saddle-up-helper prepare-drive`) and a public `<name>.info`.
+  The app browses with its own copy in `~/.config/saddle-up/drive/<name>.conf` (0600), so
+  rclone's hourly token refresh on the root copy can't lock the app out.
+- Sign-in runs `rclone authorize drive ID SECRET` as the user (browser flow, Cancel kills it)
+  and reads the token JSON between rclone's paste markers.
+- The user's own client ID is required (rclone's shared one is being retired in 2026);
+  walkthrough in docs/google-client-id.md, also shown in the app.
+- One connection = one source (My Drive, Shared with me, or one shared drive).
+- Untested on real Google: the sign-in, `rclone backend drives`, and real Drive mounts.
+  Tests use an rclone stand-in. See README checklist steps 10-15.

@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -I
+"""Root helper entry point (installed root-owned; run through pkexec)."""
+import os
+import sys
+
+# -I leaves the script's folder off sys.path, so add the folder that holds saddleup/:
+# next to this file once installed, or one level up in the source tree (bin/).
+here = os.path.dirname(os.path.realpath(__file__))
+if not os.path.isdir(os.path.join(here, "saddleup")):
+    here = os.path.dirname(here)
+sys.path.insert(0, here)
+
+from saddleup.helper import main  # noqa: E402
+
+sys.exit(main())

@@ -1,0 +1,7 @@
+.venv/
+.bootstrap/
+__pycache__/
+*.pyc
+/build/
+icons/variants/
+/rpmbuild/
