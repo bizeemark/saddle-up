@@ -373,6 +373,42 @@ def mount_base(settings: dict | None = None) -> str:
         return LOCAL_BASE
 
 
+def connection_base_override(name: str, settings: dict | None = None) -> str | None:
+    """A connection's own folder for new mounts ("connection_bases" in settings.json),
+    or None when it uses the default (or the saved one is invalid)."""
+    settings = load_settings() if settings is None else settings
+    bases = settings.get("connection_bases")
+    value = bases.get(name) if isinstance(bases, dict) else None
+    if not value:
+        return None
+    try:
+        return validate_mount_base(value)
+    except ValidationError:
+        return None
+
+
+def connection_base(name: str, settings: dict | None = None) -> str:
+    """Where a connection's new mounts go: its own folder, else the default."""
+    settings = load_settings() if settings is None else settings
+    return connection_base_override(name, settings) or mount_base(settings)
+
+
+def set_connection_base(settings: dict, name: str, path: str | None) -> dict:
+    """settings with name's own folder set (validated), or removed when path is empty."""
+    bases = settings.get("connection_bases")
+    bases = dict(bases) if isinstance(bases, dict) else {}
+    if path:
+        bases[name] = validate_mount_base(path)
+    else:
+        bases.pop(name, None)
+    settings = dict(settings)
+    if bases:
+        settings["connection_bases"] = bases
+    else:
+        settings.pop("connection_bases", None)
+    return settings
+
+
 # ---------------------------------------------------------------- other storage types
 #
 # Each type is a list of fields. Public fields go in <name>.info (and export files);

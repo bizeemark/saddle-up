@@ -65,6 +65,46 @@ class MountBaseTest(unittest.TestCase):
             self.assertEqual(b.flatpak_dirs([]), [c.LOCAL_BASE])
 
 
+class ConnectionBaseTest(unittest.TestCase):
+    def test_override_then_default(self):
+        s = {"mount_base": "/data/backups", "connection_bases": {"nas": "/srv/nas"}}
+        self.assertEqual(c.connection_base("nas", s), "/srv/nas")
+        self.assertEqual(c.connection_base("devbox", s), "/data/backups")
+        self.assertEqual(c.connection_base("devbox", {}), c.LOCAL_BASE)
+        self.assertIsNone(c.connection_base_override("devbox", s))
+
+    def test_bad_saved_override_is_ignored(self):
+        s = {"connection_bases": {"nas": "/etc/nas"}}
+        self.assertEqual(c.connection_base("nas", s), c.LOCAL_BASE)
+        self.assertEqual(c.connection_base("nas", {"connection_bases": "junk"}), c.LOCAL_BASE)
+
+    def test_set_and_clear(self):
+        s = c.set_connection_base({"mount_base": "/x"}, "nas", "/srv/nas/")
+        self.assertEqual(s, {"mount_base": "/x", "connection_bases": {"nas": "/srv/nas"}})
+        self.assertEqual(c.set_connection_base(s, "nas", None), {"mount_base": "/x"})
+        with self.assertRaises(c.ValidationError):
+            c.set_connection_base(s, "nas", "/usr/nas")
+
+    def test_backend_rename_and_flatpak(self):
+        from saddleup.common import Connection, Mount
+        from saddleup.gui.backend import Backend
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}):
+            b = Backend(helper="/bin/false")
+            b.set_connection_base("nas", "/srv/nas")
+            self.assertEqual(b.mount_base_for("nas"), "/srv/nas")
+            self.assertEqual(b.mount_base_for("devbox"), c.LOCAL_BASE)
+            b.rename_connection_base("nas", "fileserver")
+            self.assertIsNone(b.connection_base_override("nas"))
+            self.assertEqual(b.mount_base_for("fileserver"), "/srv/nas")
+            conn = Connection(name="fileserver", host="h", port=22, user="u",
+                              mounts=[Mount("/srv/nas/photos", "/p", False, "30s"),
+                                      Mount("/home/me/x", "/x", False, "30s")])
+            self.assertEqual(b.flatpak_dirs([conn]), [c.LOCAL_BASE, "/srv/nas", "/home/me/x"])
+            b.set_connection_base("fileserver", None)
+            self.assertEqual(c.load_settings(), {})
+
+
 class MakeDirTest(unittest.TestCase):
     def test_creates_nested_folder(self):
         with tempfile.TemporaryDirectory() as tmp:

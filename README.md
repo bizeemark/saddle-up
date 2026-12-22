@@ -185,10 +185,15 @@ new mounts**. If it doesn't exist yet, Saddle Up asks whether to create it (with
 password). Mounts you already have stay where they are, and **Use /var/mnt** goes back to
 the standard folder. `saddle-up-cli` suggests the same folder.
 
+A single connection can use its own folder instead: fill in **Mount folder** when adding or
+editing it (leave it empty to follow Preferences). It's offered for creation the same way,
+follows the connection if you rename it, and isn't included in exports, since it's about
+this computer.
+
 On Atomic Fedora (Kinoite, Silverblue) new top-level folders can't be made, so pick one
 under `/var` (such as `/var/data/backups`) or your home folder.
 
-The setting is kept in `~/.config/saddle-up/settings.json`.
+Both settings are kept in `~/.config/saddle-up/settings.json`.
 
 ### Cloning a mount
 

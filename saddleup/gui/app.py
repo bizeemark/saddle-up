@@ -287,6 +287,38 @@ REVOKE_PAGES = {"drive": "https://myaccount.google.com/connections",
                 "dropbox": "https://www.dropbox.com/account/connected_apps"}
 
 
+def ensure_folder(parent: QWidget, backend: Backend | None, jobs: "Async", path: str,
+                  on_ready: Callable[[], None], on_fail: Callable[[], None] | None = None):
+    """Call on_ready once path is a folder. A missing one is created through the helper
+    (password prompt) only if the user agrees; otherwise on_fail."""
+    if os.path.lexists(path) and not os.path.isdir(path):
+        show_error(parent, f"{path} exists but isn't a folder.", "Check the folder")
+        if on_fail:
+            on_fail()
+        return
+    if os.path.isdir(path) or backend is None:
+        on_ready()
+        return
+    answer = QMessageBox.question(
+        parent, "Create the folder?",
+        f"{path} doesn't exist yet.\n\nCreate it now? Saddle Up asks for your password "
+        "to make it.",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        QMessageBox.StandardButton.Yes)
+    if answer != QMessageBox.StandardButton.Yes:
+        if on_fail:
+            on_fail()
+        return
+
+    def failed(err):
+        if not isinstance(err, Cancelled):
+            show_error(parent, err, "Couldn't create the folder")
+        if on_fail:
+            on_fail()
+
+    jobs.run(lambda: backend.make_dir(path), lambda _r: on_ready(), failed)
+
+
 def kind_icon(kind: str) -> QIcon:
     return theme_icon(KIND_ICONS.get(kind, "folder-cloud"), "folder-cloud")
 
@@ -328,6 +360,21 @@ class ConnectionDialog(QDialog):
                                  "(same folders); the remote side needs no change.")
         top.addRow("Type:", self.kind)
         top.addRow("Connection name:", self.name)
+        # Its own folder for new mounts (this computer only); empty = Preferences' folder
+        default_base = backend.mount_base() if backend else c.LOCAL_BASE
+        own = backend.connection_base_override(existing.name) if backend and existing else None
+        self.mount_base = QLineEdit(own or "")
+        self.mount_base.setPlaceholderText(f"{default_base} (the default from Preferences)")
+        self.mount_base.setClearButtonEnabled(True)
+        self.mount_base.setToolTip("Where Add mount… suggests this connection's new mounts. "
+                                   "Leave it empty to use the default folder from More → "
+                                   "Preferences. Mounts it already has don't move.")
+        browse_base = QPushButton(theme_icon("folder"), "Browse…")
+        browse_base.clicked.connect(self._browse_base)
+        base_row = QHBoxLayout()
+        base_row.addWidget(self.mount_base, 1)
+        base_row.addWidget(browse_base)
+        top.addRow("Mount folder:", base_row)
 
         # SSH page
         ssh = source if source and source.is_ssh else None
@@ -432,7 +479,11 @@ class ConnectionDialog(QDialog):
             self, f"{c.KIND_LABELS.get(self.kind_key(), '')} settings",
             [("Connection name", "A short name for it, used for its files and the list "
               "here, e.g. nas or cloud: lowercase letters, digits, - and _. It can be "
-              "changed later.")] + c.form_help(self.kind_key())))
+              "changed later."),
+             ("Mount folder", "Where Add mount… suggests this connection's new mounts, on "
+              "this computer only (not exported). Leave it empty to use the default folder "
+              "from More → Preferences. If it doesn't exist yet, Saddle Up offers to create "
+              "it. Mounts it already has don't move.")] + c.form_help(self.kind_key())))
         layout = QVBoxLayout(self)
         layout.addLayout(top)
         layout.addWidget(self.pages)
@@ -442,6 +493,20 @@ class ConnectionDialog(QDialog):
         self.resize(560, self.sizeHint().height())
         if drive and self.saved_signin and drive.client_id and saved.get("client_secret"):
             self._load_shared_drives(None)
+
+    def _browse_base(self):
+        start = self.mount_base.text().strip() or self.mount_base.placeholderText().split()[0]
+        while start and not os.path.isdir(start):
+            start = os.path.dirname(start.rstrip("/"))
+        chosen = QFileDialog.getExistingDirectory(self, "Folder for this connection's mounts",
+                                                  start or "/")
+        if chosen:
+            self.mount_base.setText(chosen)
+
+    def mount_base_value(self) -> str | None:
+        """The connection's own folder for new mounts (validated in _check), or None."""
+        text = self.mount_base.text().strip()
+        return c.validate_mount_base(text) if text else None
 
     @staticmethod
     def _note(text: str) -> QLabel:
@@ -658,10 +723,16 @@ class ConnectionDialog(QDialog):
             else:
                 c.validate_host(self.host.text().strip())
                 c.validate_user(self.user.text().strip())
+            base = self.mount_base_value()
         except c.ValidationError as e:
             show_error(self, e, "Check the details")
             return
-        self.accept()
+        if base is None:
+            self.accept()
+            return
+        self.ok.setEnabled(False)
+        ensure_folder(self, self.backend, self.jobs, base, self.accept,
+                      lambda: self.ok.setEnabled(True))
 
     def values(self) -> tuple[str, str, int, str]:
         return (self.name.text().strip(), self.host.text().strip(), self.port.value(),
@@ -997,7 +1068,7 @@ class AddMountDialog(QDialog):
         self.target_label.setText(f"Will mount: <b>{self.conn.name}:{target}</b>")
         if not self.local_edited:
             self.local.setText(c.default_mount_dir(self.conn.name, target, self.home,
-                                                   self.backend.mount_base()))
+                                                   self.backend.mount_base_for(self.conn.name)))
 
     def _fill(self):
         self.folders.clear()
@@ -1013,7 +1084,7 @@ class AddMountDialog(QDialog):
 
     # local side
     def pick_local(self):
-        start = self.local.text().strip() or self.backend.mount_base()
+        start = self.local.text().strip() or self.backend.mount_base_for(self.conn.name)
         chosen = QFileDialog.getExistingDirectory(self, "Choose the local folder", start)
         if chosen:
             self.local.setText(chosen)
@@ -1143,29 +1214,9 @@ class PreferencesDialog(QDialog):
         except c.ValidationError as e:
             show_error(self, e, "Preferences")
             return
-        if os.path.lexists(path) and not os.path.isdir(path):
-            show_error(self, f"{path} exists but isn't a folder.", "Preferences")
-            return
-        if os.path.isdir(path):
-            self._store(path)
-            return
-        answer = QMessageBox.question(
-            self, "Create the folder?",
-            f"{path} doesn't exist yet.\n\nCreate it now? Saddle Up asks for your password "
-            "to make it.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes)
-        if answer != QMessageBox.StandardButton.Yes:
-            return
         self.buttons.setEnabled(False)
-
-        def failed(err):
-            self.buttons.setEnabled(True)
-            if not isinstance(err, Cancelled):
-                show_error(self, err, "Couldn't create the folder")
-
-        self.jobs.run(lambda: self.backend.make_dir(path),
-                      lambda _r: self._store(path), failed)
+        ensure_folder(self, self.backend, self.jobs, path, lambda: self._store(path),
+                      lambda: self.buttons.setEnabled(True))
 
     def _store(self, path: str):
         try:
@@ -1582,6 +1633,7 @@ class MainWindow(QMainWindow):
         dlg = ConnectionDialog(self, None, self.backend.user, {x.name for x in self.connections},
                                self.backend, prefill=prefill)
         if dlg.exec():
+            self._save_mount_base(dlg.name.text().strip(), dlg)
             self._setup_from(dlg, new=True, then=then)
         elif then:
             then("")                                   # skipped: go on with the next one
@@ -1596,6 +1648,7 @@ class MainWindow(QMainWindow):
             return
         new_name = dlg.name.text().strip()
         if new_name == conn.name:
+            self._save_mount_base(conn.name, dlg)
             self._setup_from(dlg, new=False)
             return
         other_changes = dlg.changed_besides_name(conn)
@@ -1605,6 +1658,8 @@ class MainWindow(QMainWindow):
             return
 
         def done(result):
+            self.backend.rename_connection_base(conn.name, new_name)
+            self._save_mount_base(new_name, dlg)
             self.usage.pop(conn.name, None)
             self.desired.pop(conn.name, None)
             self.saved.pop(conn.name, None)
@@ -1621,6 +1676,12 @@ class MainWindow(QMainWindow):
 
         self.jobs.run(lambda: self.backend.rename(conn.name, new_name), done,
                       busy=f"Renaming '{conn.name}' to '{new_name}' (asks for your password)…")
+
+    def _save_mount_base(self, name: str, dlg: ConnectionDialog):
+        try:
+            self.backend.set_connection_base(name, dlg.mount_base_value())
+        except (c.ValidationError, OSError) as e:
+            show_error(self, e, "Mount folder")
 
     def _setup_from(self, dlg: ConnectionDialog, new: bool,
                     then: Callable[[str], None] | None = None):
@@ -1803,6 +1864,7 @@ class MainWindow(QMainWindow):
 
         def done(result):
             self.desired.pop(conn.name, None)
+            self.backend.set_connection_base(conn.name, None)
             self.reload()
             pub = result.get("pubkey")
             if conn.kind in REVOKE_PAGES:

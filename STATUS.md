@@ -236,6 +236,8 @@ the 5-hour usage limit). See BRIEF.md for the plan. **All five build steps are d
   helper `make-dir` creates a missing one after the user agrees). Tested offscreen with the
   demo backend and unit tests; not yet with pkexec on a real system or on Atomic (where
   top-level folders can't be made and the helper suggests /var/...).
+- Per-connection Mount folder (connection dialog; `connection_bases` in settings.json,
+  moved on rename, dropped on remove, also used by saddle-up-cli). Offscreen/demo only.
 - Icons on a real GNOME desktop (checked only offscreen with the Adwaita theme, light and
   dark): `saddleup/gui/icons.py` maps names Adwaita lacks to its equivalents and recolours
   its -symbolic icons to the text colour. KDE/Breeze is unchanged (exact names win).

@@ -223,6 +223,26 @@ class Backend:
     def make_dir(self, path: str) -> dict:
         return self.run_helper("make-dir", data={"path": path})
 
+    def connection_base_override(self, name: str) -> str | None:
+        return c.connection_base_override(name)
+
+    def mount_base_for(self, name: str) -> str:
+        """Where this connection's new mounts go: its own folder, else Preferences'."""
+        return self.connection_base_override(name) or self.mount_base()
+
+    def set_connection_base(self, name: str, path: str | None) -> None:
+        """Set (or with an empty path, clear) a connection's own folder for new mounts."""
+        settings = c.load_settings()
+        new = c.set_connection_base(settings, name, path)
+        if new != settings:
+            c.save_settings(new)
+
+    def rename_connection_base(self, old: str, new: str) -> None:
+        override = self.connection_base_override(old)
+        self.set_connection_base(old, None)
+        if override:
+            self.set_connection_base(new, override)
+
     def prepare(self, name: str, host: str, port: int, user: str, host_keys: list[str]) -> dict:
         return self.run_helper("prepare-connection", data={
             "name": name, "host": host, "port": port, "user": user, "host_keys": host_keys})
@@ -456,12 +476,12 @@ class Backend:
     def flatpak_dirs(self, conns: list[Connection]) -> list[str]:
         """Folders Flatpak apps need: the default mount folder, plus mounts kept anywhere
         else."""
-        base = self.mount_base()
-        dirs = [base]
+        dirs = [self.mount_base()]
         for conn in conns:
-            for m in conn.mounts:
-                if not (m.dir + "/").startswith(base + "/") and m.dir not in dirs:
-                    dirs.append(m.dir)
+            own = self.connection_base_override(conn.name)
+            for d in ([own] if own else []) + [m.dir for m in conn.mounts]:
+                if d not in dirs and not any((d + "/").startswith(x + "/") for x in dirs):
+                    dirs.append(d)
         return dirs
 
     def flatpak_granted(self) -> list[str]:
@@ -925,6 +945,15 @@ class FakeBackend(Backend):
 
     def make_dir(self, path):
         return {"path": c.validate_mount_base(path)}
+
+    _demo_bases: dict = {}
+
+    def connection_base_override(self, name):
+        return self._demo_bases.get(name)
+
+    def set_connection_base(self, name, path):
+        self._demo_bases = dict(c.set_connection_base(
+            {"connection_bases": self._demo_bases}, name, path).get("connection_bases", {}))
 
     def reachable(self, host, port, timeout=3.0):
         return True

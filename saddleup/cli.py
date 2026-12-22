@@ -234,6 +234,7 @@ class CLI:
             raise c.ValidationError(f"There's already a connection named '{new}'.")
         say(f"Renaming '{conn.name}' to '{new}' (sudo)…")
         result = self.b.rename(conn.name, new)
+        self.b.rename_connection_base(conn.name, new)
         ok(f"Renamed to '{new}'" + (f"; {len(result['mounts'])} mounts rewritten"
                                      if result.get("mounts") else ""))
         for d in result.get("busy") or []:
@@ -439,6 +440,7 @@ class CLI:
             except BackendError as e:
                 warn(f"Couldn't remove its key from {conn.host}: {e}")
         self.b.remove_connection(name)
+        self.b.set_connection_base(name, None)
         ok(f"Removed '{name}'")
 
     # ---------------------------------------------------------- mounts
@@ -534,7 +536,7 @@ class CLI:
                 return
         remote = c.validate_remote_path(remote)
         home = self.b.remote_home(conn) if conn.is_ssh and interactive else None
-        default = c.default_mount_dir(conn.name, remote, home, c.mount_base())
+        default = c.default_mount_dir(conn.name, remote, home, c.connection_base(conn.name))
 
         def check_local(value: str) -> str:
             d = c.validate_mount_dir(value)
@@ -588,7 +590,7 @@ class CLI:
             if remote is None:
                 return
         remote = c.validate_remote_path(remote)
-        default = c.default_mount_dir(conn.name, remote, None, c.mount_base())
+        default = c.default_mount_dir(conn.name, remote, None, c.connection_base(conn.name))
 
         def check_local(value: str) -> str:
             d = c.validate_mount_dir(value)
