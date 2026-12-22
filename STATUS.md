@@ -137,6 +137,12 @@ re-clone, or `git fetch && git reset --hard origin/master` with no local changes
 x86_64, follows Fedora branching), package from SCM with make_srpm and auto-rebuild, and a
 GitHub push webhook. First build 11577429 (1.0.0-2.git20b724b) succeeded in all three.
 
+**Laptop moved to the package 2026-12-22:** old /usr/local install removed with the
+downloaded uninstall.sh, `dnf copr enable bizeemark/saddle-up` (vendor change: option 1,
+none), `dnf install saddle-up`. Confirmed: the window opens, connections show, Unmount /
+Mount now work, and an Apply (Edit mount, save) runs the helper from /usr/libexec. The
+desktop is still on the install.sh copy.
+
 Was still to do: (2) the user creates the COPR project `saddle-up` (Fedora account, then
 copr.fedorainfracloud.org: chroots fedora-45 x86_64 etc., package from SCM, clone URL
 the GitHub repo, build method "make srpm", GitHub webhook for builds on push);
