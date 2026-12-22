@@ -69,6 +69,14 @@ Notes from these tests:
 - The app's "service" line now says "always on: mounted at startup, reconnects by
   itself" instead of naming Atomic Fedora.
 
+**First run on a FreeBSD VM (2026-12-22):** install.sh --cli-only worked; an SSH
+connection to the dev VM and `saddle-up-cli add-mount devbox /home/alex /var/mnt/devbox`
+mounted, and the files list. So rclone mount with --allow-other/--uid/--gid/--umask works
+on fusefs, and the rc.d service starts it. Found: browsing and the automatic key install
+use the user's own SSH login, so on a computer without one they fail (the key had to be
+added by hand; add-mount with the remote folder given skips browsing).
+Still to check there: `list` status, logs, unmount/mount now, mounting after a reboot.
+
 Unverified on real FreeBSD (needs a VM): that rc.subr's pid check matches `daemon:` with
 `procname=daemon`; `rclone mount` with `--allow-other --uid --gid --umask` on fusefs;
 that SIGTERM from daemon makes rclone unmount cleanly.
