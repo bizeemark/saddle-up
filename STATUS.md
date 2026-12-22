@@ -147,7 +147,11 @@ desktop is still on the install.sh copy.
 package had no AppStream metadata. Added `data/io.github.bizeemark.SaddleUp.metainfo.xml`
 (description, 4 screenshots from docs/screenshots via raw.githubusercontent, release 1.0.0;
 `appstreamcli validate` passes, also in %check), installed to /usr/share/metainfo. COPR's
-"Generate AppStream metadata" project setting is now on (switched on 2026-12-22). When a
+"Generate AppStream metadata" project setting is on, but COPR now serves repos from Pulp
+(packages.redhat.com/api/pulp-content/public-copr/...), and Pulp doesn't generate AppStream
+data yet (pulp/pulp_rpm#2432, open), so the repo has no appstream entry and Discover can't
+find Saddle Up before it's installed. Nothing to fix on our side; updates still arrive as
+package updates. Keep the setting on for when Pulp supports it. When a
 release is worth announcing, add a <release> entry there as well.
 
 **Version shown** (2026-12-22): More → **About Saddle Up!** and `saddle-up-cli --version`
