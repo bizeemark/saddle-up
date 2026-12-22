@@ -29,13 +29,25 @@ working with no Apply needed, because units and dispatchers don't name the helpe
 Confirmed: a new mount at `/var/mnt/sutest/Public` mounted and showed the remote files;
 Remove mount → Apply with the folder box ticked removed both `Public` and `sutest`.
 
-Still to check on the desktop:
+Also confirmed on the desktop: Unmount / Mount now, Show log (shows the selected
+connection), Edit mount → Apply (old mount stopped, automount set up again, remounted on
+access), status column. Remove connection with both boxes ticked, tried with two keys
+from the desktop on the same remote: only that connection's `rclone-<name>@<host>` line
+left `authorized_keys`, and the other key, the other lines and a blank line stayed. Its
+Mount folder (`/var/mnt/sutest2`) was offered and deleted, since it belonged to the
+connection being removed.
 
-1. The refactor: Mount now / Unmount, Show log, apply a changed mount (Edit mount), the
-   status column.
-2. Folder cleanup on Remove connection (a throwaway connection with a mount under a new
-   parent, box ticked, key deleted when asked).
-3. Optional later: FreeBSD step 2 (an always-on rc.d mount system next to systemd). Before
+Notes from these tests:
+- OneDrive logs `IO error: couldn't list files: invalidRequest: invalidResourceId:
+  ObjectHandle is Invalid` whenever something looks inside **Personal Vault** (Dolphin
+  does it to count items). rclone can't open the vault; harmless. Possible option: an
+  `--exclude "/Personal Vault/**"` for OneDrive connections (not built).
+- SFTP mounts log `Discarding closed SSH connection ... i/o timeout` about a minute
+  after last use: rclone closing idle connections. Harmless.
+
+Next:
+
+1. Optional later: FreeBSD step 2 (an always-on rc.d mount system next to systemd). Before
    any NetBSD plans, check whether `rclone mount` works there at all.
 
 ## Earlier: where we left off (2026-12-21, picking up next on the desktop)
