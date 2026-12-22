@@ -22,16 +22,20 @@ Preferences folder (`/data`) and the Mount folder box work. A leftover empty
 `/data/projects` from a test connection there: `sudo rmdir /data/projects` (the bug that
 left it is fixed in the cleanup commit).
 
-Next, on the desktop:
+**Later on 2026-12-22, on the desktop:** moved from install.sh to the COPR package
+(regular Fedora, not Atomic: `uninstall.sh` from GitHub raw, `dnf copr enable` with
+vendor-change option 1, `dnf install saddle-up`). Existing connections and mounts kept
+working with no Apply needed, because units and dispatchers don't name the helper's path.
+Confirmed: a new mount at `/var/mnt/sutest/Public` mounted and showed the remote files;
+Remove mount → Apply with the folder box ticked removed both `Public` and `sutest`.
 
-1. Move the desktop from install.sh to the COPR package (still pending): the old folder
-   is gone, so use `uninstall.sh` from GitHub raw, then the COPR repo file and
-   `dnf install saddle-up` (or `rpm-ostree install` if it's Atomic).
-2. Check the refactor there: Mount now / Unmount, Show log, apply a changed mount, the
-   status column (on Atomic this exercises the service-mode path).
-3. Try the folder cleanup for real: a throwaway mount in a new folder under a new parent,
-   then Remove mount → Apply with the box ticked, and Remove connection.
-4. Optional later: FreeBSD step 2 (an always-on rc.d mount system next to systemd). Before
+Still to check on the desktop:
+
+1. The refactor: Mount now / Unmount, Show log, apply a changed mount (Edit mount), the
+   status column.
+2. Folder cleanup on Remove connection (a throwaway connection with a mount under a new
+   parent, box ticked, key deleted when asked).
+3. Optional later: FreeBSD step 2 (an always-on rc.d mount system next to systemd). Before
    any NetBSD plans, check whether `rclone mount` works there at all.
 
 ## Earlier: where we left off (2026-12-21, picking up next on the desktop)
