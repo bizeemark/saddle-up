@@ -29,10 +29,13 @@ import errno
 import json
 import os
 import pwd
+import re
 import shutil
 import socket
 import sys
+import time
 
+from . import backup as bk
 from . import common as c
 from . import mountsys
 from .common import Mount, Paths, ValidationError
@@ -930,6 +933,141 @@ def read_input() -> dict:
     return data
 
 
+# ---------------------------------------------------------------- backups
+
+def helper_command(*args: str) -> list[str]:
+    """How a timer or cron entry runs this helper (through the same Python)."""
+    return [sys.executable, "-I", os.path.realpath(sys.argv[0]), *args]
+
+
+def write_backup_state(paths: Paths, state: dict) -> None:
+    os.makedirs(paths.state_dir, mode=0o755, exist_ok=True)
+    write_file(bk.state_path(paths), json.dumps(state, indent=1) + "\n", 0o644)
+
+
+def run_backup(paths: Paths, settings: dict) -> dict:
+    """Make one backup with the saved settings, prune old ones, record the result."""
+    started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    try:
+        try:
+            owner = pwd.getpwnam(settings.get("owner") or "")
+        except KeyError:
+            raise HelperError("The backup settings name no account to own the files: save "
+                              "them again in Saddle Up.") from None
+        data = bk.build(paths, settings["secrets"])
+        path = bk.write(settings["dir"], data, owner.pw_uid, owner.pw_gid)
+        pruned = bk.prune(settings["dir"], data["from"], settings["keep"])
+    except (OSError, HelperError, ValidationError, c.StateLocked) as e:
+        write_backup_state(paths, {"time": started, "ok": False, "error": str(e),
+                                   "dir": settings.get("dir", "")})
+        raise HelperError(f"The backup failed: {e}") from e
+    state = {"time": started, "ok": True, "file": path, "dir": settings["dir"],
+             "connections": len(data["connections"]), "secrets": settings["secrets"],
+             "pruned": len(pruned)}
+    write_backup_state(paths, state)
+    return state
+
+
+def cmd_backup_settings(data: dict) -> dict:
+    """Save the backup settings and set the schedule; run_now also makes a backup."""
+    paths = Paths()
+    ms = mountsys.current(paths)
+    settings = bk.validate_settings(data)
+    settings["owner"] = local_user(data).pw_name
+    os.makedirs(paths.rclone_dir, exist_ok=True)
+    write_file(bk.settings_path(paths), json.dumps(settings, indent=1) + "\n", 0o644)
+    if settings["enabled"]:
+        _label, calendar, cron = bk.EVERY[settings["every"]]
+        ms.set_backup_schedule(calendar, cron, helper_command("backup-run"))
+    else:
+        ms.clear_backup_schedule()
+    result = {"settings": settings, "scheduled": settings["enabled"]}
+    if data.get("run_now"):
+        result["backup"] = run_backup(paths, settings)
+    return result
+
+
+def cmd_backup_run() -> dict:
+    """The timer's (or Back up now's) backup, with the saved settings."""
+    paths = Paths()
+    settings = bk.read_settings(paths)
+    if not settings:
+        raise HelperError("Backups aren't set up yet.")
+    return {"backup": run_backup(paths, settings)}
+
+
+def cmd_restore(data: dict) -> dict:
+    """Restore connections from a backup with secrets: their files exactly as backed up,
+    then their mounts (those whose folders are free). Connections already here are
+    skipped."""
+    paths = Paths()
+    ms = mountsys.current(paths)
+    backup = bk.load(data.get("backup"))
+    if not bk.has_secrets(backup):
+        raise ValidationError("This backup has no keys or passwords in it: use Import "
+                              "instead.")
+    wanted = data.get("names")
+    by_name = {}
+    for d in backup["connections"]:
+        if isinstance(d, dict):
+            try:
+                conn = c.Connection.from_dict(d)
+            except (ValidationError, KeyError, TypeError, AttributeError):
+                continue
+            by_name[conn.name] = conn
+    if not isinstance(wanted, list):
+        wanted = list(by_name)
+    user = local_user(data)
+    restored, skipped, mount_problems = [], {}, {}
+    for raw in wanted:
+        name = c.validate_name(raw)
+        conn = by_name.get(name)
+        if conn is None:
+            skipped[name] = "it isn't in the backup"
+            continue
+        if os.path.exists(paths.conf(name)) or c.has_info(paths, name):
+            skipped[name] = "a connection with that name is already here"
+            continue
+        files = bk.files_for(backup, name)
+        sftp = conn.kind == "sftp"
+        needed = [f"{name}.conf", f"id_ed25519_{name}" if sftp else f"{name}.info"]
+        missing = [f for f in needed if f not in files]
+        if missing:
+            skipped[name] = "the backup is missing " + ", ".join(missing)
+            continue
+        os.makedirs(paths.rclone_dir, exist_ok=True)
+        os.chmod(paths.rclone_dir, 0o755)
+        modes = bk.allowed_files(name)
+        for fname, content in files.items():
+            if fname == f"{name}.conf" and sftp:
+                # Point the config at this computer's copies of the key and host key
+                text = content.decode("utf-8")
+                text = re.sub(r"(?m)^key_file\s*=.*$", f"key_file = {paths.key(name)}", text)
+                text = re.sub(r"(?m)^known_hosts_file\s*=.*$",
+                              f"known_hosts_file = {paths.known_hosts(name)}", text)
+                content = text.encode("utf-8")
+            mode = 0o644 if fname == f"{name}.conf" and sftp else modes[fname]
+            path = os.path.join(paths.rclone_dir, fname)
+            fd = os.open(path + ".restore", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+            with os.fdopen(fd, "wb") as f:
+                f.write(content)
+            os.chmod(path + ".restore", mode)
+            os.replace(path + ".restore", path)
+        os.makedirs(paths.cache_dir(name), mode=0o700, exist_ok=True)
+        restored.append(name)
+        free = [m for m in conn.mounts if not ms.in_use(m.dir) and not is_mounted(m.dir)]
+        taken = [m.dir for m in conn.mounts if m not in free]
+        if taken:
+            mount_problems[name] = "skipped (folder already in use): " + ", ".join(taken)
+        if free:
+            try:
+                cmd_apply({"name": name, "local_user": user.pw_name,
+                           "mounts": [m.to_dict() for m in free]})
+            except (HelperError, ValidationError, OSError) as e:
+                mount_problems[name] = f"mounts not set up: {e}"
+    return {"restored": restored, "skipped": skipped, "mount_problems": mount_problems}
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     os.umask(0o022)
@@ -963,6 +1101,12 @@ def main(argv: list[str] | None = None) -> int:
             result = cmd_fix_permissions()
         elif cmd == "logs" and len(args) == 2:
             result = cmd_logs(args[0], args[1])
+        elif cmd == "backup-settings":
+            result = cmd_backup_settings(read_input())
+        elif cmd == "backup-run":
+            result = cmd_backup_run()
+        elif cmd == "restore":
+            result = cmd_restore(read_input())
         else:
             raise HelperError(f"Unknown command: {' '.join(argv)}")
     except (HelperError, ValidationError, c.StateLocked, OSError, json.JSONDecodeError,

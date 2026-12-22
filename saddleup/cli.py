@@ -17,6 +17,7 @@ import subprocess
 import sys
 import textwrap
 
+from . import backup as bk
 from . import common as c
 from .common import Connection, Mount
 from .gui.backend import Backend, BackendError, Cancelled
@@ -753,6 +754,83 @@ class CLI:
             if not granted.issuperset(dirs):
                 say("Allow them with 'saddle-up-cli flatpak on'.")
 
+    # ---------------------------------------------------------- backups
+    def cmd_backup_show(self) -> None:
+        settings = self.b.backup_settings()
+        if not settings:
+            say("Backups aren't set up. Set them up with 'saddle-up-cli backup set --dir FOLDER'.")
+            return
+        say(f"Folder:   {settings['dir']}")
+        say(f"Schedule: {bk.EVERY[settings['every']][0] if settings['enabled'] else 'off'}"
+            + ("" if self.b.backup_scheduled() or not settings["enabled"]
+               else "  (not scheduled: save the settings again)"))
+        say(f"Keep:     the newest {settings['keep']}")
+        say(f"Secrets:  {'included (keys, passwords, sign-ins)' if settings['secrets'] else 'not included'}")
+        state = self.b.backup_state()
+        if state.get("ok"):
+            say(f"Last:     {state.get('time', '')}  {state.get('file', '')}")
+        elif state:
+            warn(f"Last backup failed at {state.get('time', '')}: {state.get('error', '')}")
+
+    def cmd_backup_set(self, folder: str | None, every: str | None, keep: int | None,
+                       secrets: bool | None, enabled: bool | None, now: bool = False) -> None:
+        old = self.b.backup_settings() or {}
+        settings = {"dir": os.path.abspath(os.path.expanduser(folder)) if folder
+                    else old.get("dir"),
+                    "every": every or old.get("every", bk.DEFAULT_EVERY),
+                    "keep": keep if keep is not None else old.get("keep", bk.DEFAULT_KEEP),
+                    "secrets": old.get("secrets", False) if secrets is None else secrets,
+                    "enabled": old.get("enabled", True) if enabled is None else enabled}
+        if not settings["dir"]:
+            settings["dir"] = os.path.abspath(os.path.expanduser(
+                ask("Save backups in", os.path.expanduser("~/Backups/saddle-up"))))
+        settings = bk.validate_settings(settings)
+        if settings["secrets"] and not old.get("secrets"):
+            warn(bk.SECRETS_WARNING)
+            if not yes_no("Include secrets in the backups?", False):
+                settings["secrets"] = False
+        result = self.b.save_backup_settings(settings, now)
+        ok(f"Backups: {settings['dir']}, "
+           + (bk.EVERY[settings['every']][0].lower() if settings["enabled"] else "not scheduled")
+           + f", keeping {settings['keep']}"
+           + (", with secrets" if settings["secrets"] else ", no secrets"))
+        if result.get("backup"):
+            ok(f"Saved {result['backup'].get('file', '')}")
+
+    def cmd_backup_now(self) -> None:
+        result = self.b.backup_now()
+        b = result.get("backup", {})
+        ok(f"Saved {b.get('file', '')}"
+           + (f" (deleted {b['pruned']} older)" if b.get("pruned") else ""))
+
+    def cmd_restore(self, path: str) -> None:
+        with open(path, encoding="utf-8") as f:
+            data = bk.load(json.load(f))
+        if not bk.has_secrets(data):
+            say("This backup has no keys, passwords or sign-ins: each connection is set "
+                "up again like an import.")
+            self.cmd_import(path)
+            return
+        conns = self.b.import_data(data)
+        here = {x.name for x in self.connections()}
+        say(f"Backup of {data.get('from', '?')} from {data.get('created', '?')}, with secrets.")
+        names = []
+        for conn in conns:
+            say(f"\n{conn.name}  ({conn.describe()}, {len(conn.mounts)} mount(s))")
+            if conn.name in here:
+                say("  Already here: skipped.")
+            elif yes_no("Restore it?", True):
+                names.append(conn.name)
+        if not names:
+            return
+        result = self.b.restore(data, names)
+        if result.get("restored"):
+            ok("Restored: " + ", ".join(result["restored"]))
+        for name, why in (result.get("skipped") or {}).items():
+            warn(f"Skipped {name}: {why}")
+        for name, why in (result.get("mount_problems") or {}).items():
+            warn(f"{name}: {why}")
+
     def outside_nfs(self) -> dict:
         owned = {m.dir for x in self.connections() for m in x.mounts}
         out = {}
@@ -867,6 +945,8 @@ class CLI:
     def more_menu(self) -> None:
         what = choose("More:", [("import", "Import connections from a file"),
                                 ("export", "Export connections to a file"),
+                                ("backup", "Backups: show, change or back up now"),
+                                ("restore", "Restore from a backup"),
                                 ("flatpak", "Let Flatpak apps use the mounts"),
                                 ("noflatpak", "Stop Flatpak apps using the mounts"),
                                 ("adopt", "Move outside mounts in (NAS installer, NFS script)"),
@@ -876,6 +956,24 @@ class CLI:
         elif what == "export":
             self.cmd_export(os.path.expanduser(ask(
                 "Save to", os.path.expanduser("~/saddle-up-connections.json"))))
+        elif what == "backup":
+            self.cmd_backup_show()
+            todo = choose("Backups:", [("now", "Back up now"), ("set", "Change the settings"),
+                                       ("back", "Back")], "back")
+            if todo == "now":
+                self.cmd_backup_now()
+            elif todo == "set":
+                old = self.b.backup_settings() or {}
+                folder = ask("Save backups in", old.get("dir")
+                             or os.path.expanduser("~/Backups/saddle-up"))
+                every = choose("How often?", [(k, v[0]) for k, v in bk.EVERY.items()],
+                               old.get("every", bk.DEFAULT_EVERY))
+                keep = int(ask("Keep the newest", str(old.get("keep", bk.DEFAULT_KEEP))))
+                secrets = yes_no("Include secrets (SSH keys, passwords and sign-ins)?",
+                                 bool(old.get("secrets")))
+                self.cmd_backup_set(folder, every, keep, secrets, True)
+        elif what == "restore":
+            self.cmd_restore(os.path.expanduser(ask("Backup file to restore")))
         elif what in ("flatpak", "noflatpak"):
             self.cmd_flatpak("on" if what == "flatpak" else "off")
         elif what == "adopt":
@@ -959,6 +1057,25 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("test", help="check a connection and its mounts' folders").add_argument("name")
     sub.add_parser("export", help="save connections to a file (no secrets)").add_argument("file")
     sub.add_parser("import", help="set up connections from an export file").add_argument("file")
+    bp = sub.add_parser("backup", help="scheduled configuration backups")
+    bsub = bp.add_subparsers(dest="backup_cmd")
+    bsub.add_parser("show", help="the settings and the last backup")
+    bs = bsub.add_parser("set", help="change where, how often and what to back up")
+    bs.add_argument("--dir", help="folder to save backups in")
+    bs.add_argument("--every", choices=list(bk.EVERY), help="how often (default 1d)")
+    bs.add_argument("--keep", type=int, help="how many of this computer's backups to keep")
+    sec = bs.add_mutually_exclusive_group()
+    sec.add_argument("--secrets", dest="secrets", action="store_true", default=None,
+                     help="include SSH keys, passwords and sign-ins (keep the files safe)")
+    sec.add_argument("--no-secrets", dest="secrets", action="store_false")
+    sch = bs.add_mutually_exclusive_group()
+    sch.add_argument("--on", dest="enabled", action="store_true", default=None,
+                     help="back up on the schedule (default)")
+    sch.add_argument("--off", dest="enabled", action="store_false",
+                     help="keep the settings but stop scheduled backups")
+    bs.add_argument("--now", action="store_true", help="also make a backup right away")
+    bsub.add_parser("now", help="make a backup now")
+    sub.add_parser("restore", help="restore connections from a backup").add_argument("file")
     f = sub.add_parser("flatpak", help="let Flatpak apps use the mounts")
     f.add_argument("action", nargs="?", choices=["on", "off", "status"], default="status")
     sp = sub.add_parser("adopt", help="move outside mounts into Saddle Up: the NAS "
@@ -1008,6 +1125,16 @@ def main(argv: list[str] | None = None, backend: Backend | None = None) -> int:
             cli.cmd_export(args.file)
         elif cmd == "import":
             cli.cmd_import(args.file)
+        elif cmd == "backup":
+            if args.backup_cmd == "set":
+                cli.cmd_backup_set(args.dir, args.every, args.keep, args.secrets,
+                                   args.enabled, args.now)
+            elif args.backup_cmd == "now":
+                cli.cmd_backup_now()
+            else:
+                cli.cmd_backup_show()
+        elif cmd == "restore":
+            cli.cmd_restore(args.file)
         elif cmd == "flatpak":
             cli.cmd_flatpak(args.action)
         elif cmd == "adopt":

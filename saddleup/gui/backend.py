@@ -22,6 +22,7 @@ import threading
 import urllib.request
 from dataclasses import dataclass
 
+from .. import backup as bk
 from .. import common as c
 from .. import mountsys
 from ..common import Connection, Mount
@@ -463,8 +464,11 @@ class Backend:
                 "from": socket.gethostname().split(".")[0], "connections": out}
 
     def import_data(self, data) -> list[Connection]:
-        if not isinstance(data, dict) or data.get("format") != self.EXPORT_FORMAT:
-            raise BackendError("This isn't a Saddle Up export file.")
+        """Connections from an export file, or from a backup (its secrets are ignored)."""
+        try:
+            bk.load(data)
+        except c.ValidationError as e:
+            raise BackendError(str(e)) from None
         conns, problems = [], []
         for d in data.get("connections") or []:
             try:
@@ -474,6 +478,36 @@ class Backend:
         if problems and not conns:
             raise BackendError("Nothing in the file could be used:\n" + "\n".join(problems))
         return conns
+
+    # ---------------------------------------------------------- backups
+    def backup_settings(self) -> dict | None:
+        return bk.read_settings(self.paths)
+
+    def backup_state(self) -> dict:
+        return bk.read_state(self.paths)
+
+    def backup_scheduled(self) -> bool:
+        return self.mounts.backup_scheduled()
+
+    def save_backup_settings(self, settings: dict, run_now: bool = False) -> dict:
+        return self.run_helper("backup-settings", data={**settings, "run_now": run_now})
+
+    def backup_now(self) -> dict:
+        return self.run_helper("backup-run")
+
+    def restore(self, data: dict, names: list[str]) -> dict:
+        """Restore connections from a backup with secrets (root), then give the app its
+        own copy of each restored cloud or network-storage remote, for browsing."""
+        result = self.run_helper("restore", data={"backup": data, "names": names},
+                                 timeout=1800)
+        kinds = {d.get("name"): d.get("kind", "sftp") for d in data.get("connections", [])
+                 if isinstance(d, dict)}
+        for name in result.get("restored", []):
+            if kinds.get(name, "sftp") == "sftp":
+                continue
+            conf = bk.files_for(data, name).get(f"{name}.conf", b"").decode("utf-8", "replace")
+            self._write_user_text(name, bk.conf_section(conf, name))
+        return result
 
     # ---------------------------------------------------------- Flatpak access
     def _flatpak_global(self) -> str:

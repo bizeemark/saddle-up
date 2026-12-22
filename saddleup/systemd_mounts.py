@@ -253,6 +253,48 @@ class SystemdMounts:
             args += ["-u", u]
         return run(args, timeout=30).stdout
 
+    # -- scheduled backups
+    BACKUP_UNIT = "saddle-up-backup"
+
+    def set_backup_schedule(self, calendar: str, cron: str, command: list[str]) -> None:
+        """A timer that runs command as root (Persistent: a run missed while the
+        computer was off happens soon after it starts)."""
+        exec_line = " ".join(shlex.quote(a) for a in command)
+        write_file(self._unit(self.BACKUP_UNIT + ".service"), f"""[Unit]
+Description=Saddle Up configuration backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart={exec_line}
+""")
+        write_file(self._unit(self.BACKUP_UNIT + ".timer"), f"""[Unit]
+Description=Saddle Up configuration backup
+
+[Timer]
+OnCalendar={calendar}
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
+""")
+        systemctl("daemon-reload")
+        systemctl("enable", self.BACKUP_UNIT + ".timer")
+        systemctl("restart", self.BACKUP_UNIT + ".timer")
+
+    def clear_backup_schedule(self) -> None:
+        timer = self._unit(self.BACKUP_UNIT + ".timer")
+        if os.path.exists(timer):
+            systemctl("disable", "--now", self.BACKUP_UNIT + ".timer")
+        for unit in (self.BACKUP_UNIT + ".timer", self.BACKUP_UNIT + ".service"):
+            remove_file(self._unit(unit))
+        systemctl("daemon-reload")
+
+    def backup_scheduled(self) -> bool:
+        return os.path.exists(self._unit(self.BACKUP_UNIT + ".timer"))
+
     # -- user side (the app)
     def _uses_service(self, mount_dir: str) -> bool:
         """Atomic Fedora's rclone mounts are services; NFS ones are always mount units."""

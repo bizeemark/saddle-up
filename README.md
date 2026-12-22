@@ -19,8 +19,9 @@ rclone: from other machines (another PC, a NAS, anything you can SSH into) over 
   folder with the mounts' own key, password or sign-in.
 - **Per mount:** read-only, how soon new files show up, and how much disk its local cache
   may use (**Edit mount…** changes them later).
-- **More menu:** export and import connections (to set up another computer), let
-  Flatpak apps use the mounts, and move the NAS installer's mounts in.
+- **More menu:** export and import connections (to set up another computer), scheduled
+  backups and restore, let Flatpak apps use the mounts, and move the NAS installer's
+  mounts in.
 - The same Wi-Fi-safe behaviour as the script: mounts start when opened, give up quickly
   when the remote is unreachable, and switch off when you leave the network, so the file
   manager (Dolphin, Files) doesn't hang.
@@ -276,6 +277,29 @@ passwords or sign-ins. **Import connections…** on the other computer opens eac
 connection window to check and finish (a new SSH key is made and added; passwords and
 sign-ins are asked for again), then lists its mounts for you to apply.
 
+### Backups
+
+**More → Backups…** saves the configuration on a schedule: pick a folder, how often (every
+6 or 12 hours, day, week or month) and how many backups to keep. **Back up now** makes
+one at once, and the window shows the last backup (or why it failed). A root timer runs
+the backups (`saddle-up-backup.timer`; a cron entry on FreeBSD), so they happen without
+the app and catch up after the computer was off. Each file is named after the computer
+(`saddle-up-backup-<computer>-<date>-<time>.json`), and only that computer's oldest
+backups are deleted, so several computers can share one folder.
+
+**Include secrets** puts the SSH keys, passwords and sign-in tokens in the backups too.
+Anyone with a copy can then reach your servers and cloud storage as you, so the files
+are saved readable only by you, and Saddle Up warns you and asks first. Keep them on
+storage you trust, and preferably not on the server or cloud the keys unlock (the window
+says so if the folder is inside one of your mounts).
+
+**More → Restore from backup…** picks a backup file. One with secrets restores the ticked
+connections exactly (SSH connections reuse their old key, so the remote must still accept
+it) and sets their mounts up again, skipping folders already in use. One without secrets
+is set up like an import, asking for passwords and sign-ins. In a terminal:
+`saddle-up-cli backup show`, `backup set --dir FOLDER --every 1d --keep 10 [--secrets]`,
+`backup now` and `restore FILE`.
+
 ### Flatpak apps
 
 Flatpak apps can't see `/var/mnt` by default. **More → Let Flatpak apps use the mounts…**
@@ -403,6 +427,17 @@ New in the later round (untested on real systems):
     mounted and keep working, `ls /etc/rclone` shows only the new name's files.
 30. Select an NFS mount → **Clone mount…**: the dialog opens in its parent folder with the
     same options; pick another folder, apply: it mounts like the original.
+31. **More → Backups…**: pick a folder, keep 3, **Back up now**: a
+    `saddle-up-backup-<computer>-….json` appears (readable by others, no keys in it), and
+    the window shows it as the last backup. `systemctl list-timers saddle-up-backup.timer`
+    shows the next run.
+32. Tick **Include secrets**: the warning shows; **Save** asks to confirm. **Back up now**:
+    the new file is `-rw-------` and owned by you. Four more backups: only the newest 3
+    of this computer's are left.
+33. Make a throwaway SSH connection with one mount, back up with secrets, remove the
+    connection (keep its key on the remote), then **Restore from backup…** that file: the
+    connection comes back with the same key and its mount works, with no password asked
+    for the remote.
 
 `--demo` opens the window with sample data and changes nothing:
 

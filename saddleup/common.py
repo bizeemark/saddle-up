@@ -121,6 +121,10 @@ class Paths:
         self.rc_dir = r + "/usr/local/etc/rc.d"
         self.log_dir = r + "/var/log/saddle-up"
         self.run_dir = r + "/var/run"
+        self.cron_dir = r + "/usr/local/etc/cron.d"
+        # Saddle Up's own state (the last backup's result)
+        self.state_dir = r + ("/var/db/saddle-up" if system() == "freebsd"
+                              else "/var/lib/saddle-up")
 
     def conf(self, name: str) -> str:
         return f"{self.rclone_dir}/{name}.conf"

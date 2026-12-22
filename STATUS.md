@@ -78,9 +78,29 @@ Next:
 1. FreeBSD step 3: a FreeBSD VM to try step 2 for real, then installing there
    (install.sh or a port/pkg: Python + PySide6 from pkg, polkit for pkexec, the app's
    askpass), and NFS through `mount_nfs` if wanted.
-2. Idea from the user: scheduled configuration backups (pick a folder, how often, how
-   many to keep), building on More → export/import. Open question first: include
-   secrets (SSH keys, tokens, passwords) or not.
+2. Try the scheduled backups for real (README checklist 31-33).
+
+**Scheduled backups (built 2026-12-22 on the dev VM, untested on real systems):**
+`saddleup/backup.py`, helper commands `backup-settings`, `backup-run`, `restore`, More →
+Backups… and More → Restore from backup…, `saddle-up-cli backup show|set|now` and
+`restore FILE`.
+- Settings in `/etc/rclone/saddle-up-backup.json` (no secrets, with the owner's account
+  name); last result in `/var/lib/saddle-up/backup-state.json` (`/var/db/saddle-up` on
+  FreeBSD). A root `saddle-up-backup.timer` (OnCalendar, Persistent, 10 min random delay)
+  or a FreeBSD cron entry runs `saddle-up-helper backup-run`.
+- A backup is one JSON file in the export format plus, with secrets, each connection's
+  files from /etc/rclone (base64). Secrets: file 0600 owned by the user; without: 0644.
+  Named `saddle-up-backup-<computer>-<YYYYmmdd-HHMMSS>[-n].json`; only this computer's
+  oldest beyond "keep" are deleted.
+- The user chose: an "Include secrets" checkbox with a warning (shown under the box,
+  again as a confirmation on Save, plus a note when the folder is inside a mount).
+- Restore with secrets writes only the connection's own file names (key_file and
+  known_hosts_file repointed to this computer), then applies its mounts whose folders
+  are free; existing connection names are skipped. The app writes its own browsing copy
+  of cloud remotes from the backup. Without secrets, restore goes through Import.
+- Not handled: the timer's command names the helper's path when saved, so moving the
+  install (install.sh → package) needs the settings saved again. NFS with root_squash as
+  a backup folder fails (root writes the file); the error shows as the last backup.
 
 ## Earlier: where we left off (2026-12-21, picking up next on the desktop)
 

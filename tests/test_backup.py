@@ -1,0 +1,215 @@
+"""Scheduled backups and restore: the real helper with stub system tools (see test_helper)."""
+
+import base64
+import json
+import os
+import stat
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+from test_golden_rcd import RcdTestCase  # noqa: E402
+from test_helper import HelperTestCase, read  # noqa: E402
+
+from saddleup import backup as bk  # noqa: E402
+from saddleup import common as c  # noqa: E402
+from saddleup.common import ValidationError  # noqa: E402
+
+
+def mode(path):
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+class BackupTests(HelperTestCase):
+    def setUp(self):
+        super().setUp()
+        self.prepare()
+        self.home = os.path.join(self.mnt, "laptop")
+        self.assertTrue(self.apply([{"dir": self.home, "remote": "/home/alex"}])["ok"])
+        self.dest = os.path.join(self.root, "backups")
+
+    def settings(self, **extra):
+        data = {"dir": self.dest, "every": "1d", "keep": 3, "secrets": False, **extra}
+        res = self.helper("backup-settings", data=data)
+        self.assertTrue(res["ok"], res)
+        return res
+
+    def files(self):
+        return sorted(os.listdir(self.dest))
+
+    def load(self, path):
+        with open(path) as f:
+            return json.load(f)
+
+    def test_settings_write_timer(self):
+        res = self.settings()
+        self.assertTrue(res["scheduled"])
+        saved = bk.read_settings(self.paths)
+        self.assertEqual(saved["dir"], self.dest)
+        self.assertTrue(saved["owner"])
+        timer = read(os.path.join(self.paths.systemd_dir, "saddle-up-backup.timer"))
+        service = read(os.path.join(self.paths.systemd_dir, "saddle-up-backup.service"))
+        self.assertIn("OnCalendar=daily", timer)
+        self.assertIn("Persistent=true", timer)
+        self.assertIn("saddle-up-helper backup-run", service)
+        self.assertIn("systemctl enable saddle-up-backup.timer", self.calls())
+        # Turning it off keeps the settings and removes the timer
+        self.settings(enabled=False)
+        self.assertFalse(os.path.exists(os.path.join(self.paths.systemd_dir,
+                                                     "saddle-up-backup.timer")))
+        self.assertFalse(bk.read_settings(self.paths)["enabled"])
+
+    def test_backup_without_secrets(self):
+        res = self.settings(run_now=True)
+        path = res["backup"]["file"]
+        self.assertEqual(mode(path), 0o644)
+        data = self.load(path)
+        self.assertEqual(data["format"], bk.FORMAT)
+        self.assertFalse(data["secrets"])
+        self.assertNotIn("files", data)
+        self.assertEqual([x["name"] for x in data["connections"]], ["laptop"])
+        self.assertEqual(data["connections"][0]["mounts"][0]["dir"], self.home)
+        self.assertTrue(bk.read_state(self.paths)["ok"])
+        # A backup without secrets imports like an export
+        from saddleup.gui.backend import Backend
+        conns = Backend(helper="/nonexistent", paths=self.paths).import_data(data)
+        self.assertEqual(conns[0].name, "laptop")
+
+    def test_backup_with_secrets(self):
+        res = self.settings(secrets=True, run_now=True)
+        path = res["backup"]["file"]
+        self.assertEqual(mode(path), 0o600)
+        data = self.load(path)
+        self.assertTrue(bk.has_secrets(data))
+        key = base64.b64decode(data["files"]["id_ed25519_laptop"]["data"]).decode()
+        self.assertEqual(key, read(self.paths.key("laptop")))
+        self.assertIn("laptop.conf", data["files"])
+        self.assertIn("known_hosts_laptop", data["files"])
+
+    def test_keeps_the_newest_and_leaves_other_computers_alone(self):
+        self.settings(keep=2)
+        os.makedirs(self.dest)
+        host = bk.host_name()
+        for stamp in ("20200101-000000", "20200102-000000", "20200103-000000"):
+            open(os.path.join(self.dest, f"saddle-up-backup-{host}-{stamp}.json"), "w").close()
+        other = f"saddle-up-backup-someone-else-20200101-000000.json"
+        open(os.path.join(self.dest, other), "w").close()
+        res = self.helper("backup-run")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["backup"]["pruned"], 2)
+        left = self.files()
+        self.assertIn(other, left)
+        self.assertIn(os.path.basename(res["backup"]["file"]), left)
+        self.assertIn(f"saddle-up-backup-{host}-20200103-000000.json", left)
+        self.assertEqual(len(left), 3)
+        # Two backups in the same second get different names
+        first = self.helper("backup-run")["backup"]["file"]
+        second = self.helper("backup-run")["backup"]["file"]
+        self.assertNotEqual(first, second)
+
+    def test_failure_is_recorded(self):
+        self.settings()
+        os.makedirs(os.path.dirname(self.dest), exist_ok=True)
+        with open(self.dest, "w") as f:         # a file where the folder should be
+            f.write("x")
+        res = self.helper("backup-run")
+        self.assertFalse(res["ok"])
+        state = bk.read_state(self.paths)
+        self.assertFalse(state["ok"])
+        self.assertTrue(state["error"])
+
+    def test_run_without_settings(self):
+        res = self.helper("backup-run")
+        self.assertFalse(res["ok"])
+        self.assertIn("aren't set up", res["error"])
+
+    def test_restore_with_secrets(self):
+        res = self.settings(secrets=True, run_now=True)
+        data = self.load(res["backup"]["file"])
+        key = read(self.paths.key("laptop"))
+        self.assertTrue(self.helper("remove-connection", "laptop", data={})["ok"])
+        self.assertFalse(os.path.exists(self.paths.key("laptop")))
+        res = self.helper("restore", data={"backup": data, "names": ["laptop"]})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["restored"], ["laptop"])
+        self.assertEqual(read(self.paths.key("laptop")), key)
+        self.assertEqual(mode(self.paths.key("laptop")), 0o600)
+        self.assertEqual(mode(self.paths.conf("laptop")), 0o644)
+        conf = c.read_conf(self.paths.conf("laptop"))
+        self.assertEqual(conf["key_file"], self.paths.key("laptop"))
+        self.assertEqual([m.dir for m in c.read_mounts(self.paths, "laptop")[0]], [self.home])
+        self.assertTrue(os.path.exists(os.path.join(self.paths.systemd_dir,
+                                                    c.automount_unit(self.home))))
+        # Again: it's already here, so it's skipped
+        res = self.helper("restore", data={"backup": data, "names": ["laptop"]})
+        self.assertEqual(res["restored"], [])
+        self.assertIn("already here", res["skipped"]["laptop"])
+
+    def test_restore_refuses_plain_backup_and_odd_files(self):
+        res = self.settings(run_now=True)
+        data = self.load(res["backup"]["file"])
+        res = self.helper("restore", data={"backup": data, "names": ["laptop"]})
+        self.assertFalse(res["ok"])
+        self.assertIn("Import", res["error"])
+        # Only the connection's own file names are restored
+        self.settings(secrets=True)
+        data = self.load(self.helper("backup-run")["backup"]["file"])
+        self.helper("remove-connection", "laptop", data={})
+        data["files"]["../../evil"] = {"data": base64.b64encode(b"x").decode()}
+        data["files"]["other.conf"] = {"data": base64.b64encode(b"x").decode()}
+        res = self.helper("restore", data={"backup": data, "names": ["laptop"]})
+        self.assertTrue(res["ok"], res)
+        self.assertFalse(os.path.exists(os.path.join(self.paths.rclone_dir, "other.conf")))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "evil")))
+
+    def test_restore_skips_taken_folders(self):
+        res = self.settings(secrets=True, run_now=True)
+        data = self.load(res["backup"]["file"])
+        self.helper("remove-connection", "laptop", data={})
+        self.prepare("other")
+        self.assertTrue(self.apply([{"dir": self.home, "remote": "/x"}], name="other")["ok"])
+        res = self.helper("restore", data={"backup": data, "names": ["laptop"]})
+        self.assertEqual(res["restored"], ["laptop"])
+        self.assertIn("already in use", res["mount_problems"]["laptop"])
+
+
+class BackupValidation(unittest.TestCase):
+    def test_settings(self):
+        good = bk.validate_settings({"dir": "/home/alex/Backups/", "every": "1w", "keep": "5"})
+        self.assertEqual(good, {"dir": "/home/alex/Backups", "every": "1w", "keep": 5,
+                                "secrets": False, "enabled": True})
+        for bad in ({"dir": "relative"}, {"dir": "/etc"}, {"dir": "/usr/share/x"},
+                    {"dir": "/home/a\nb"}, {"dir": "/x", "every": "2d"},
+                    {"dir": "/x", "keep": 0}, {"dir": "/x", "keep": "many"}):
+            with self.assertRaises(ValidationError, msg=bad):
+                bk.validate_settings(bad)
+
+    def test_conf_section(self):
+        text = "[gdrive]\ntype = drive\ntoken = t\n\n[gdrive--abc]\ntype = crypt\n"
+        self.assertEqual(bk.conf_section(text, "gdrive"), "[gdrive]\ntype = drive\ntoken = t\n")
+
+    def test_load(self):
+        for bad in (None, [], {"format": "x"}, {"format": bk.FORMAT}):
+            with self.assertRaises(ValidationError):
+                bk.load(bad)
+
+
+class RcdBackupSchedule(RcdTestCase):
+    def test_cron_entry(self):
+        self.prepare()
+        res = self.helper("backup-settings", data={
+            "dir": os.path.join(self.root, "b"), "every": "6h", "keep": 4})
+        self.assertTrue(res["ok"], res)
+        cron = read(os.path.join(self.paths.cron_dir, "saddle-up-backup"))
+        self.assertIn("10 */6 * * *\troot\t", cron)
+        self.assertIn("saddle-up-helper backup-run", cron)
+        self.assertNotIn("systemctl", self.calls())
+        self.helper("backup-settings", data={
+            "dir": os.path.join(self.root, "b"), "enabled": False})
+        self.assertFalse(os.path.exists(os.path.join(self.paths.cron_dir, "saddle-up-backup")))
+
+
+if __name__ == "__main__":
+    unittest.main()

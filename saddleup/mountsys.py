@@ -24,6 +24,9 @@ A mount system for another platform provides the same methods:
     reload_network_hooks()
     finish()                   tidy up after a batch of changes
     logs(dir, lines)           recent log lines for one mount (root can read them all)
+    set_backup_schedule(calendar, cron, command), clear_backup_schedule(),
+    backup_scheduled()         run command as root on a schedule (systemd OnCalendar
+                               value or cron fields, whichever the platform uses)
 
   User side (the app, without root):
     status(dir) -> "not-applied", "mounted", "connecting", "ready", "off" or "failed"

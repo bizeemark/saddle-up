@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QTextBrowser, QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
 
+from .. import backup as bk
 from .. import common as c
 from ..common import Connection, Mount
 from .backend import Backend, BackendError, Cancelled, FakeBackend
@@ -1283,6 +1284,191 @@ class PreferencesDialog(QDialog):
         self.accept()
 
 
+class BackupDialog(QDialog):
+    """More → Backups: where scheduled backups go, how often, how many to keep, and
+    whether they hold secrets (with a warning to keep those somewhere safe)."""
+
+    def __init__(self, parent: QWidget, backend: Backend, mounts: dict[str, list[Mount]],
+                 connections: list[Connection]):
+        super().__init__(parent)
+        self.backend = backend
+        self.mounts = mounts
+        self.connections = {x.name: x for x in connections}
+        self.jobs = Async(self)
+        self.setWindowTitle("Backups")
+        saved = backend.backup_settings() or {}
+        self.saved_secrets = bool(saved.get("secrets"))
+
+        self.folder = QLineEdit(saved.get("dir") or os.path.join(
+            os.path.expanduser("~"), "Backups", "saddle-up"))
+        self.folder.textChanged.connect(self.update_warnings)
+        browse = QPushButton(theme_icon("folder"), "Browse…")
+        browse.clicked.connect(self.browse)
+        folder_row = QHBoxLayout()
+        folder_row.addWidget(self.folder, 1)
+        folder_row.addWidget(browse)
+        self.every = QComboBox()
+        for key, (label, _cal, _cron) in bk.EVERY.items():
+            self.every.addItem(label, key)
+        self.every.setCurrentIndex(max(0, self.every.findData(saved.get("every",
+                                                                         bk.DEFAULT_EVERY))))
+        self.keep = QSpinBox()
+        self.keep.setRange(1, bk.MAX_KEEP)
+        self.keep.setValue(int(saved.get("keep", bk.DEFAULT_KEEP)))
+        self.keep.setSuffix(" backups")
+        self.keep.setToolTip("Older backups from this computer are deleted after each new "
+                             "one. Other computers' backups in the same folder are left alone.")
+        self.enabled = QCheckBox("Back up automatically")
+        self.enabled.setChecked(bool(saved.get("enabled", True)))
+        self.enabled.toggled.connect(lambda on: (self.every.setEnabled(on)))
+        self.every.setEnabled(self.enabled.isChecked())
+        self.secrets = QCheckBox("Include secrets (SSH keys, passwords and sign-ins)")
+        self.secrets.setChecked(self.saved_secrets)
+        self.secrets.toggled.connect(self.update_warnings)
+
+        self.plain_note = QLabel(
+            "Without secrets, a restore sets the connections and mounts up again and asks "
+            "for each password or sign-in; SSH connections get a new key.")
+        self.secret_note = QLabel()
+        for label in (self.plain_note, self.secret_note):
+            label.setWordWrap(True)
+        self.plain_note.setStyleSheet("color: palette(placeholder-text);")
+        self.secret_box = QFrame()
+        self.secret_box.setFrameShape(QFrame.Shape.StyledPanel)
+        self.secret_box.setStyleSheet(
+            "QFrame { background: rgba(230, 126, 34, 0.15); border: 1px solid "
+            "rgba(230, 126, 34, 0.6); border-radius: 4px; }"
+            "QLabel { background: transparent; border: none; }")
+        icon = QLabel()
+        icon.setPixmap(theme_icon("dialog-warning").pixmap(32, 32))
+        icon.setAlignment(Qt.AlignmentFlag.AlignTop)
+        box_row = QHBoxLayout(self.secret_box)
+        box_row.addWidget(icon)
+        box_row.addWidget(self.secret_note, 1)
+
+        self.last = QLabel(self.last_text())
+        self.last.setWordWrap(True)
+        self.last.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        form = QFormLayout()
+        form.addRow("Save backups in:", folder_row)
+        form.addRow("", self.enabled)
+        form.addRow("How often:", self.every)
+        form.addRow("Keep the newest:", self.keep)
+        form.addRow("", self.secrets)
+
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save
+                                        | QDialogButtonBox.StandardButton.Close)
+        self.now_button = self.buttons.addButton("Back up now",
+                                                 QDialogButtonBox.ButtonRole.ActionRole)
+        self.now_button.setIcon(theme_icon("document-save"))
+        self.now_button.setToolTip("Save these settings and make a backup right away")
+        self.now_button.clicked.connect(lambda: self.save(run_now=True))
+        self.buttons.accepted.connect(self.save)
+        self.buttons.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(self.plain_note)
+        layout.addWidget(self.secret_box)
+        layout.addWidget(self.last)
+        layout.addWidget(self.buttons)
+        self.setMinimumWidth(640)
+        self.resize(640, self.sizeHint().height())
+        self.update_warnings()
+
+    def last_text(self) -> str:
+        state = self.backend.backup_state()
+        if not state:
+            return "No backup has been made yet."
+        when = str(state.get("time", "")).replace("T", " ")[:16]
+        if state.get("ok"):
+            return (f"Last backup: {when}, {state.get('connections', 0)} connection(s)"
+                    + (", with secrets" if state.get("secrets") else "")
+                    + f"\n{state.get('file', '')}")
+        return f"Last backup FAILED at {when}: {state.get('error', 'unknown error')}"
+
+    def inside_mount(self, folder: str) -> str | None:
+        folder = folder.rstrip("/")
+        for name, mounts in self.mounts.items():
+            for m in mounts:
+                if folder == m.dir or folder.startswith(m.dir + "/"):
+                    conn = self.connections.get(name)
+                    return f"'{name}'" + (f" ({conn.describe()})" if conn else "")
+        return None
+
+    def update_warnings(self, *_):
+        on = self.secrets.isChecked()
+        self.plain_note.setVisible(not on)
+        self.secret_box.setVisible(on)
+        text = bk.SECRETS_WARNING
+        where = self.inside_mount(self.folder.text().strip())
+        if where:
+            text += (f"\n\nThis folder is inside a mount of {where}: the backups, keys and "
+                     "passwords included, would be stored there.")
+        self.secret_note.setText(text)
+        # Wrapped text in a frame next to an icon: give it the height it needs at this
+        # width, then fit the dialog's height (keeping its width)
+        width = max(self.width(), 640)
+        self.secret_note.setMinimumHeight(self.secret_note.heightForWidth(width - 110))
+        self.layout().activate()
+        self.resize(width, self.sizeHint().height())
+
+    def browse(self):
+        start = self.folder.text().strip()
+        while start and not os.path.isdir(start):
+            start = os.path.dirname(start.rstrip("/"))
+        chosen = QFileDialog.getExistingDirectory(self, "Save backups in",
+                                                  start or os.path.expanduser("~"))
+        if chosen:
+            self.folder.setText(chosen)
+
+    def settings(self) -> dict:
+        return {"dir": self.folder.text().strip(), "every": self.every.currentData(),
+                "keep": self.keep.value(), "secrets": self.secrets.isChecked(),
+                "enabled": self.enabled.isChecked()}
+
+    def save(self, run_now: bool = False):
+        try:
+            settings = bk.validate_settings(self.settings())
+        except c.ValidationError as e:
+            show_error(self, e, "Backups")
+            return
+        if settings["secrets"] and not self.saved_secrets:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle("Include secrets?")
+            box.setText("Include keys, passwords and sign-ins in the backups?")
+            box.setInformativeText(bk.SECRETS_WARNING)
+            yes = box.addButton("Include secrets", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.exec()
+            if box.clickedButton() is not yes:
+                return
+        self.buttons.setEnabled(False)
+
+        def done(result):
+            self.buttons.setEnabled(True)
+            self.saved_secrets = settings["secrets"]
+            self.last.setText(self.last_text())
+            if run_now:
+                b = result.get("backup", {})
+                QMessageBox.information(self, "Backed up", f"Saved {b.get('file', '')}"
+                                        + (f"\n\nDeleted {b['pruned']} older backup(s)."
+                                           if b.get("pruned") else ""))
+            else:
+                self.accept()
+
+        def failed(err):
+            self.buttons.setEnabled(True)
+            self.last.setText(self.last_text())
+            if not isinstance(err, Cancelled):
+                show_error(self, err, "Backups")
+
+        self.jobs.run(lambda: self.backend.save_backup_settings(settings, run_now), done,
+                      failed)
+
+
 # ---------------------------------------------------------------- main window
 
 def app_icon() -> QIcon:
@@ -1349,6 +1535,10 @@ class MainWindow(QMainWindow):
                        self.import_connections)
         more.addAction(theme_icon("document-export"), "Export connections…",
                        self.export_connections)
+        more.addSeparator()
+        more.addAction(theme_icon("document-save", "backup"), "Backups…", self.backups)
+        more.addAction(theme_icon("document-revert", "edit-undo"), "Restore from backup…",
+                       self.restore_backup)
         more.addSeparator()
         self.act_flatpak = more.addAction(theme_icon("flatpak-discover", "package-x-generic"),
                                           "Let Flatpak apps use the mounts…",
@@ -2003,6 +2193,9 @@ class MainWindow(QMainWindow):
         except (OSError, json.JSONDecodeError, BackendError) as e:
             show_error(self, e, "Import")
             return
+        self.import_from(conns)
+
+    def import_from(self, conns: list[Connection]):
         here = {x.name for x in self.connections}
         dlg = QDialog(self)
         dlg.setWindowTitle("Import connections")
@@ -2059,6 +2252,84 @@ class MainWindow(QMainWindow):
             if any(m.dir == path for m in self.desired.get(x.name, [])):
                 return x.name
         return None
+
+    # ---------------------------------------------------------- backups
+    def backups(self):
+        BackupDialog(self, self.backend, self.saved, self.connections).exec()
+
+    def restore_backup(self):
+        settings = self.backend.backup_settings() or {}
+        start = settings.get("dir") if os.path.isdir(settings.get("dir", "")) \
+            else os.path.expanduser("~")
+        path, _ = QFileDialog.getOpenFileName(self, "Restore from backup", start,
+                                              "Saddle Up backups (*.json)")
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = bk.load(json.load(f))
+            conns = self.backend.import_data(data)
+        except (OSError, json.JSONDecodeError, c.ValidationError, BackendError) as e:
+            show_error(self, e, "Restore")
+            return
+        if not bk.has_secrets(data):
+            QMessageBox.information(
+                self, "Restore", "This backup has no keys, passwords or sign-ins in it, so "
+                "each connection is set up again like an import: you'll be asked for "
+                "passwords and sign-ins, and SSH connections get a new key.")
+            self.import_from(conns)
+            return
+        here = {x.name for x in self.connections}
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Restore from backup")
+        items = QListWidget()
+        for conn in conns:
+            item = QListWidgetItem(kind_icon(conn.kind),
+                                   f"{conn.name}  ·  {conn.describe()}  ·  "
+                                   f"{len(conn.mounts)} mount(s)"
+                                   + ("  (already here: skipped)" if conn.name in here else ""))
+            if conn.name in here:
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
+            else:
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(Qt.CheckState.Checked)
+            items.addItem(item)
+        when = str(data.get("created", "")).replace("T", " ")[:16]
+        intro = QLabel(f"Backup of {data.get('from', '?')} from {when}, with keys, passwords "
+                       "and sign-ins. The ticked connections come back exactly as they "
+                       "were, and their mounts are set up again. SSH connections reuse "
+                       "their old key, so the remote must still accept it.")
+        intro.setWordWrap(True)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                                   | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Restore")
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        layout = QVBoxLayout(dlg)
+        layout.addWidget(intro)
+        layout.addWidget(items)
+        layout.addWidget(buttons)
+        dlg.resize(640, 380)
+        if not dlg.exec():
+            return
+        names = [conn.name for i, conn in enumerate(conns)
+                 if conn.name not in here and items.item(i).checkState() == Qt.CheckState.Checked]
+        if not names:
+            return
+
+        def done(result):
+            self.reload()
+            lines = []
+            if result.get("restored"):
+                lines.append("Restored: " + ", ".join(result["restored"]) + ".")
+            for name, why in (result.get("skipped") or {}).items():
+                lines.append(f"Skipped {name}: {why}.")
+            for name, why in (result.get("mount_problems") or {}).items():
+                lines.append(f"{name}: {why}")
+            QMessageBox.information(self, "Restore", "\n".join(lines) or "Nothing restored.")
+
+        self.jobs.run(lambda: self.backend.restore(data, names), done,
+                      busy="Restoring (asks for your password)…")
 
     # ---------------------------------------------------------- Flatpak
     def flatpak_access(self):
