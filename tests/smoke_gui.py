@@ -247,6 +247,7 @@ def main():
     wait(qapp)
     assert not mdlg.refresh.isVisibleTo(mdlg) and not mdlg.crypt.isVisibleTo(mdlg)
     assert not mdlg.has_idle and not mdlg.idle.isVisibleTo(mdlg)
+    assert not mdlg.startup.isVisibleTo(mdlg)
     mdlg.folders.clear()
     mdlg.close()
     # Editing: a listing that fails keeps the mount's own folder (Save mustn't make it /)
@@ -300,19 +301,29 @@ def main():
     # Unmount when idle: a clone keeps it, it can be changed, and new mounts start at never
     assert kdlg.has_idle and kdlg.idle.isVisibleTo(kdlg) and r.idle == tmpl.idle == 10, r
     assert [kdlg.idle.itemData(i) for i in range(kdlg.idle.count())] == [10, 20, 30, 60, 90, 0]
+    # Mount at startup: its own box, kept by a clone (tmpl from before the setting: off)
+    assert kdlg.startup.isVisibleTo(kdlg) and not kdlg.startup.isChecked() and not r.startup
     kdlg.idle.setCurrentIndex(kdlg.idle.findData(60))
+    kdlg.startup.setChecked(True)
     kdlg._check()
-    assert kdlg.result_mount.idle == 60, kdlg.result_mount
+    assert (kdlg.result_mount.idle, kdlg.result_mount.startup) == (60, True), kdlg.result_mount
     kdlg.close()
     adlg = gui.AddMountDialog(win, backend, kdlg.conn, lambda p: None)
     wait(qapp)
     assert adlg.idle.currentData() == 0 and adlg.idle.currentText() == "Never"
+    assert adlg.startup.isChecked()                    # new mounts: at startup
     adlg.close()
     idles = lambda *v: win.idle_text(Connection("t")) if win.desired.update(
         t=[Mount("/m", "/r", idle=i) for i in v]) is None else ""
     assert idles(0, 0) == "mounts at startup and stays mounted"
     assert idles(20) == "mounts when opened, unmounts after 20 idle minutes"
     assert idles(20, 0) == "mounts at startup or when opened"
+    starts = lambda *v: win.idle_text(Connection("t")) if win.desired.update(
+        t=[Mount("/m", "/r", idle=i, startup=s) for i, s in v]) is None else ""
+    assert starts((0, False)) == "mounts when opened and stays mounted"
+    assert starts((20, True)) == "mounts at startup, unmounts after 20 idle minutes"
+    assert starts((0, False), (20, False)) == "mounts when opened, unmounts when idle"
+    assert c.idle_note(Mount("/m", "/r", idle=0, startup=False)) == "stays mounted once opened"
     win.desired.pop("t")
     assert win.btn_clone.text() == "Clone mount…"
 

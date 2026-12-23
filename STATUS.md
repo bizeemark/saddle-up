@@ -143,6 +143,16 @@ The golden files gained only `"idle": 10` in the answers. Tested in
 the sandbox and offscreen; not yet on a real Fedora, nor whether it cures Dolphin. To
 check on Fedora: after a reboot, Never mounts show Mounted before anything opens them.
 
+**Mount at startup (built 2026-12-23):** its own choice per mount, no longer tied to
+Unmount when idle = Never. `Mount.startup` (None on construction means what idle implies:
+on for Never), a checkbox under Unmount when idle in the mount dialog, `--startup` /
+`--no-startup` and an interactive question in the CLI, `"startup"` in the helper's JSON and
+exports, tenth `.mounts` column (`yes`/`no`, empty when it matches the idle default, so old
+files read the same). The NetworkManager script's MOUNT_UNITS and Apply's mount_soon now
+follow `startup`. Golden files gained only `"startup": false` in the answers. Tested in the
+sandbox and offscreen; not yet on a real Fedora. To check: a Never mount with the box
+unticked shows Ready (not Mounted) after a reboot, and a timed one ticked shows Mounted.
+
 **Disable and enable (built 2026-12-23):** a mount or a whole connection can be switched
 off and kept. `Mount.disabled` and `Mount.server_disabled` (set on all of a connection's
 mounts) are separate, so enabling a connection leaves mounts disabled one by one; ninth

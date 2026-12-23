@@ -247,13 +247,19 @@ Each mount has an **Unmount when idle** choice (**Edit mount…**): after 10, 20
 Opening a folder that has to mount first takes a moment, and Dolphin can answer "Loading
 canceled" (refresh, and it's there), so pick Never for folders you use a lot.
 
-Mounts set to Never are also mounted at startup, in the background, once the network is up
-and the remote answers, and again after a reconnect; startup doesn't wait for them. If the
-remote is off, the folder mounts when you open it, as before. **Unmount** on one of them
-lasts until the next reconnect, restart, or until something opens the folder. With Never, programs that look in the folder
-can pause for up to half a minute when the remote is offline. NFS mounts, and all mounts on
-Atomic Fedora and FreeBSD, always stay mounted, so they don't have the setting. In a
-terminal: `saddle-up-cli edit-mount /var/mnt/projects --idle never`.
+**Mount at startup** (the box under it) mounts the folder in the background at startup,
+once the network is up and the remote answers, and again after a reconnect; startup doesn't
+wait for it. If the remote is off, the folder mounts when you open it, as before. Unticked,
+it mounts only when something opens the folder. The two go together any way: Never with
+the box ticked is ready from startup and stays mounted; a time with the box ticked is
+mounted at startup and unmounted once unused. New mounts start ticked; mounts made before
+this setting keep what they did (ticked if set to Never, unticked otherwise).
+**Unmount** on a mount made at startup lasts until the next reconnect, restart, or until
+something opens the folder. Once a folder stays mounted, programs that look in it can pause
+for up to half a minute when the remote is offline. NFS mounts, and all mounts on Atomic
+Fedora and FreeBSD, are always mounted from startup and stay mounted, so they don't have
+these settings. In a terminal: `saddle-up-cli edit-mount /var/mnt/projects --idle never`
+and `--startup` or `--no-startup`.
 
 ### Disabling a mount or a connection
 

@@ -9,7 +9,8 @@ that script and this app manage the same connections:
     /etc/rclone/id_ed25519_<name>      the connection's own SSH key (+ .pub)
     /etc/rclone/known_hosts_<name>     the pinned host key
     /etc/rclone/<name>.mounts          one mount per line: dir, remote, ro, refresh, cache,
-                                       encryption, hide, idle minutes, disabled (TSV)
+                                       encryption, hide, idle minutes, disabled,
+                                       at startup (TSV)
 
 Other storage types (Google Drive, SMB, WebDAV, OneDrive, Dropbox, S3, Backblaze B2; made
 by this app only) have no key or known_hosts. Their <name>.conf holds a password or
@@ -216,7 +217,21 @@ def idle_label(minutes: int) -> str:
 
 def idle_note(m: "Mount") -> str:
     """For a mount's list of options."""
-    return f"idle {m.idle}m" if m.idle else "stays mounted"
+    if m.idle:
+        return f"at startup, idle {m.idle}m" if m.startup else f"idle {m.idle}m"
+    return "stays mounted" if m.startup else "stays mounted once opened"
+
+
+def startup_default(idle: int) -> bool:
+    """Mounts saved before the Mount at startup setting: those that never unmount when
+    idle were made at startup, the others when first opened."""
+    return idle == 0
+
+
+def startup_column(m: "Mount") -> str:
+    """The .mounts file's at-startup column: empty when it's what the idle setting
+    implies, so files written before the setting read back the same."""
+    return "" if m.startup == startup_default(m.idle) else ("yes" if m.startup else "no")
 
 
 def validate_cache(size: str) -> str:
@@ -919,9 +934,13 @@ FORM_HELP = {
         ("Unmount when idle", "How long a mount may go unused before it's unmounted; it "
          "mounts again when you open it. Opening one that has to mount first takes a moment, "
          "and Dolphin can say \"Loading canceled\" (refresh, and it's there). Never avoids "
-         "that: it's mounted in the background at startup and after a reconnect, once the "
-         "remote answers, and stays mounted. It costs little, but if the remote goes "
+         "that once it's mounted: it stays mounted. It costs little, but if the remote goes "
          "offline, programs that look in the folder can pause for up to half a minute."),
+        ("Mount at startup", "Mount it in the background at startup and after a "
+         "reconnect, once the remote answers, so it's ready before anything opens it. "
+         "Startup doesn't wait for it, and if the remote is off it mounts when opened. "
+         "Unticked, it mounts only when something opens the folder. Together with an "
+         "Unmount when idle time, it's mounted at startup and unmounted once unused."),
         ("New remote files show up within", "How long the folder list is remembered. "
          "Shorter shows files added elsewhere sooner but asks the remote more often. "
          "(Not for NFS, which asks the server itself.)"),
@@ -1007,6 +1026,15 @@ class Mount:
     # system. Two marks, so enabling a connection leaves the ones disabled by themselves
     disabled: bool = False          # this mount was disabled
     server_disabled: bool = False   # its whole connection was disabled
+    # Mounted in the background at startup and after a reconnect, not only when opened
+    # (only where mounts are made on demand). None: what the idle setting implies
+    startup: bool | None = None
+
+    def __post_init__(self):
+        if self.startup is None:
+            self.startup = startup_default(self.idle)
+        else:
+            self.startup = bool(self.startup)
 
     @property
     def active(self) -> bool:
@@ -1016,6 +1044,7 @@ class Mount:
         return {"dir": self.dir, "remote": self.remote, "read_only": self.read_only,
                 "refresh": self.refresh, "cache": self.cache, "crypt": self.crypt,
                 "hide_crypt": self.hide_crypt, "idle": self.idle,
+                "startup": self.startup,
                 **({"disabled": True} if self.disabled else {}),
                 **({"server_disabled": True} if self.server_disabled else {})}
 
@@ -1028,7 +1057,8 @@ class Mount:
                    hide_crypt=bool(d.get("hide_crypt", False)),
                    idle=int(d.get("idle", IDLE_OLD)),
                    disabled=bool(d.get("disabled", False)),
-                   server_disabled=bool(d.get("server_disabled", False)))
+                   server_disabled=bool(d.get("server_disabled", False)),
+                   startup=d.get("startup"))
 
 
 def connection_disabled(mounts: list[Mount]) -> bool:
@@ -1145,7 +1175,8 @@ class Connection:
                                 hide_crypt=bool(m.get("hide_crypt", False)),
                                 idle=validate_idle(m.get("idle", IDLE_OLD)),
                                 disabled=bool(m.get("disabled", False)),
-                                server_disabled=bool(m.get("server_disabled", False))))
+                                server_disabled=bool(m.get("server_disabled", False)),
+                                startup=m.get("startup")))
         conn = cls(name=name, kind=kind, mounts=mounts)
         if kind == "sftp":
             conn.host = validate_host(d.get("host"))
@@ -1344,7 +1375,8 @@ def read_mounts(paths: Paths, name: str) -> tuple[list[Mount], bool]:
         except ValidationError:
             idle = IDLE_OLD
         off = parts[8].split("+") if len(parts) > 8 else []
-        mounts.append(Mount(dir=parts[0], remote=parts[1], idle=idle,
+        startup = {"yes": True, "no": False}.get(parts[9]) if len(parts) > 9 else None
+        mounts.append(Mount(dir=parts[0], remote=parts[1], idle=idle, startup=startup,
                             disabled="mount" in off, server_disabled="server" in off,
                             read_only=len(parts) > 2 and parts[2] == "yes",
                             refresh=parts[3] if len(parts) > 3 and parts[3] else DEFAULT_REFRESH,

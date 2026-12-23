@@ -10,7 +10,8 @@ input, and prints one JSON object on stdout: {"ok": true, ...} or {"ok": false, 
                                             (SMB, WebDAV, OneDrive, Dropbox, S3, B2)
     saddle-up-helper apply                < {"name","mounts":[{"dir","remote","read_only",
                                                                "refresh","cache","idle"?,
-                                                               "disabled"?,"server_disabled"?}]}
+                                                               "disabled"?,"server_disabled"?,
+                                                               "startup"?}]}
     saddle-up-helper test NAME
     saddle-up-helper adopt-legacy         (move the NAS installer's mounts in)
     saddle-up-helper remove-connection NAME  < {"clean_parents"?,"keep"?:{dir: why}}
@@ -406,7 +407,8 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
                   hide_crypt=bool(raw.get("hide_crypt", False)),
                   idle=c.validate_idle(raw.get("idle", c.IDLE_OLD)),
                   disabled=bool(raw.get("disabled", False)),
-                  server_disabled=bool(raw.get("server_disabled", False)))
+                  server_disabled=bool(raw.get("server_disabled", False)),
+                  startup=raw.get("startup"))
         if m.crypt and kind == "sftp":
             raise ValidationError("Encrypted folders work on cloud and network storage "
                                   "connections, not SSH ones.")
@@ -516,13 +518,15 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
         + (f"\t{m.crypt}\t{'hide' if m.hide_crypt else ''}"
            + (f"\t{m.idle if m.idle != c.IDLE_OLD else ''}")
            + "\t" + "+".join(["mount"] * m.disabled + ["server"] * m.server_disabled)
+           + "\t" + c.startup_column(m)
            ).rstrip("\t") + "\n"
         for m in wanted), 0o644)
     ms.reload()
     busy = ms.activate(kind, mode, list(zip(active, zip(start_units, stop_units))))
 
-    # Mounts that never unmount when idle are made at startup too, not when first opened
-    eager = [m.dir for m in active if m.idle == 0] \
+    # Mounts set to Mount at startup are made at startup and after a reconnect too, not
+    # only when first opened
+    eager = [m.dir for m in active if m.startup] \
         if mode == "automount" and kind != "nfs" else []
     if active:
         ms.set_network_hook(name, host, port, [m.dir for m in active], start_units,

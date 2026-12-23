@@ -914,14 +914,18 @@ class AddMountDialog(QDialog):
         for minutes in c.IDLE_CHOICES:
             self.idle.addItem(c.idle_label(minutes), minutes)
         self.idle.setToolTip("A mount nobody uses for this long is unmounted, and mounts "
-                             "again when it's opened. Never: it's mounted at startup too, so "
-                             "opening it is always quick.")
+                             "again when it's opened. Never: once mounted, it stays mounted.")
+        self.startup = QCheckBox("Mount at startup")
+        self.startup.setToolTip("Mounted in the background at startup and after a reconnect, "
+                                "so it's ready before anything opens it. Unticked, it's "
+                                "mounted when something opens the folder.")
         # Only mounts made on demand by rclone: NFS and always-on ones stay mounted
         self.has_idle = backend.mode() == "automount" and not conn.is_nfs
         if existing:
             self.local.setText(existing.dir)
         src = existing or self.template
         self.idle.setCurrentIndex(self.idle.findData(src.idle if src else c.IDLE_NEW))
+        self.startup.setChecked(src.startup if src else c.startup_default(c.IDLE_NEW))
         if src:
             self.read_only.setChecked(src.read_only)
             self.refresh.setCurrentText(src.refresh)
@@ -937,6 +941,7 @@ class AddMountDialog(QDialog):
             form.addRow("Cache on this computer up to:", self.cache)
         if self.has_idle:
             form.addRow("Unmount when idle:", self.idle)
+            form.addRow("", self.startup)
 
         # Encrypted folders (TrueNAS Cloud Sync's Remote Encryption is rclone crypt)
         self.result_secret: tuple[str, str] | None = None
@@ -998,7 +1003,7 @@ class AddMountDialog(QDialog):
             if not (conn.is_nfs and r[0] in ("New remote files show up within",
                                              "Cache on this computer", "Encrypted folder",
                                              "Hide encrypted folders"))
-            and (self.has_idle or r[0] != "Unmount when idle")
+            and (self.has_idle or r[0] not in ("Unmount when idle", "Mount at startup"))
             and not (conn.is_ssh and r[0] in ("Encrypted folder", "Hide encrypted folders"))]))
 
         layout = QVBoxLayout(self)
@@ -1202,7 +1207,7 @@ class AddMountDialog(QDialog):
                 return
         self.result_mount = Mount(local, remote, self.read_only.isChecked(), refresh, cache,
                                   crypt, bool(self.hide_crypt.isChecked() and not crypt),
-                                  self.idle.currentData())
+                                  self.idle.currentData(), startup=self.startup.isChecked())
         if crypt and self.crypt_password.text():
             self.result_secret = (self.crypt_password.text(), self.crypt_salt.text())
         elif crypt and self.template and self.template.crypt:
@@ -1791,13 +1796,18 @@ class MainWindow(QMainWindow):
 
     def idle_text(self, conn: Connection) -> str:
         """What the header says about when mounts are made and unmounted."""
-        idles = {m.idle for m in self.desired.get(conn.name, [])}
-        if len(idles) > 1:              # differs per mount: the Options column says it
-            return ("mounts at startup or when opened" if 0 in idles
-                    else "mounts when opened, unmounts when idle")
+        mounts = self.desired.get(conn.name, [])
+        idles = {m.idle for m in mounts}
+        startups = {m.startup for m in mounts}
+        if len(idles) > 1 or len(startups) > 1:  # differs per mount: the Options column says it
+            return ("mounts at startup or when opened" if True in startups
+                    else "mounts when opened" + (", unmounts when idle"
+                                                 if any(idles) else ""))
         minutes = idles.pop() if idles else c.IDLE_NEW
-        return (f"mounts when opened, unmounts after {minutes} idle minutes" if minutes
-                else "mounts at startup and stays mounted")
+        startup = startups.pop() if startups else c.startup_default(minutes)
+        when = "mounts at startup" if startup else "mounts when opened"
+        return (f"{when}, unmounts after {minutes} idle minutes" if minutes
+                else f"{when} and stays mounted")
 
     # ---------------------------------------------------------- storage use
     def usage_text(self, conn: Connection) -> str:

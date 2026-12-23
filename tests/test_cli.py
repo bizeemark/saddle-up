@@ -170,13 +170,33 @@ class CLITests(CLITestCase):
         notes = os.path.join(self.mnt, "notes")
         # open 1 (projects), open 1 (notes), Enter = mount it; then local, ro, refresh, cache
         code, out = self.run_cli("add-mount", "laptop",
-                                 answers=["1", "1", "", notes, "y", "", "1g", "45", "20"])
+                                 answers=["1", "1", "", notes, "y", "", "1g", "45", "20",
+                                          "?", "maybe", "y"])
         self.assertEqual(code, 0, out)
         self.assertNotIn(".cache", out)
         m = c.read_connection(self.paths, "laptop").mounts[0]
         self.assertEqual((m.dir, m.remote, m.read_only, m.cache, m.idle),
                          (notes, "/home/alex/projects/notes", True, "1G", 20))
         self.assertIn("one of 10, 20, 30, 60, 90 (minutes) or never", out)   # 45 was refused
+        self.assertTrue(m.startup)
+        self.assertIn("before anything opens it", out)                      # ? explained
+        self.assertIn("Answer y or n.", out)
+
+    def test_startup_option(self):
+        self.backend.prepare("laptop", "192.168.1.20", 22, "alex", [th.HOST_KEY])
+        first, second = (os.path.join(self.mnt, d) for d in ("one", "two"))
+        startups = lambda: [m.startup for m in c.read_connection(self.paths, "laptop").mounts]
+        self.assertEqual(self.run_cli("add-mount", "laptop", "/srv/one", first)[0], 0)
+        self.assertEqual(startups(), [True])                 # new mounts: never idle, at startup
+        self.assertEqual(self.run_cli("edit-mount", first, "--no-startup")[0], 0)
+        self.assertEqual(startups(), [False])
+        self.assertEqual(self.run_cli("edit-mount", first, "--idle", "30")[0], 0)
+        self.assertEqual(self.run_cli("clone-mount", first, "/srv/two", second)[0], 0)
+        self.assertEqual(startups(), [False, False])         # kept by other edits and clones
+        self.assertEqual(self.run_cli("edit-mount", second, "--startup")[0], 0)
+        self.assertEqual(startups(), [False, True])
+        code, out = self.run_cli("list")
+        self.assertIn("at startup, idle 30m", out)
 
     def test_idle_option(self):
         self.backend.prepare("laptop", "192.168.1.20", 22, "alex", [th.HOST_KEY])

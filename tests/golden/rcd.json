@@ -34,7 +34,8 @@
       "idle": 10,
       "read_only": false,
       "refresh": "30s",
-      "remote": "/srv"
+      "remote": "/srv",
+      "startup": false
      }
     ],
     "name": "server",
@@ -68,7 +69,8 @@
       "idle": 10,
       "read_only": false,
       "refresh": "5m",
-      "remote": "/srv"
+      "remote": "/srv",
+      "startup": false
      }
     ],
     "name": "server",
@@ -159,7 +161,8 @@
       "idle": 10,
       "read_only": false,
       "refresh": "30s",
-      "remote": "/share"
+      "remote": "/share",
+      "startup": false
      },
      {
       "cache": "2G",
@@ -169,7 +172,8 @@
       "idle": 10,
       "read_only": false,
       "refresh": "30s",
-      "remote": "/vault"
+      "remote": "/vault",
+      "startup": false
      }
     ],
     "name": "office-pc",
@@ -235,7 +239,8 @@
       "idle": 10,
       "read_only": false,
       "refresh": "10s",
-      "remote": "/home/alex"
+      "remote": "/home/alex",
+      "startup": false
      },
      {
       "cache": "2G",
@@ -245,7 +250,8 @@
       "idle": 10,
       "read_only": true,
       "refresh": "30s",
-      "remote": "/home/alex/notes"
+      "remote": "/home/alex/notes",
+      "startup": false
      }
     ],
     "name": "laptop",
@@ -279,7 +285,8 @@
       "idle": 10,
       "read_only": false,
       "refresh": "1m",
-      "remote": "/home/alex"
+      "remote": "/home/alex",
+      "startup": false
      }
     ],
     "name": "laptop",
@@ -323,7 +330,8 @@
       "idle": 10,
       "read_only": false,
       "refresh": "1m",
-      "remote": "/home/alex"
+      "remote": "/home/alex",
+      "startup": false
      }
     ],
     "new": "devbox",

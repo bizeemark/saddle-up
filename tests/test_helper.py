@@ -319,6 +319,32 @@ class ApplyAutomountTests(HelperTestCase):
         # The server's gone: nothing is mounted
         self.assertNotIn("systemctl start", calls_for("up"))
 
+    def test_startup_setting(self):
+        """Mount at startup is its own choice: a Never mount can wait to be opened, and a
+        timed one can be made at startup. Files from before the setting read the same."""
+        never, timed, old = (os.path.join(self.mnt, d) for d in ("never", "timed", "old"))
+        res = self.apply([{"dir": never, "remote": "/a", "idle": 0, "startup": False},
+                          {"dir": timed, "remote": "/b", "idle": 30, "startup": True},
+                          {"dir": old, "remote": "/c", "idle": 0}])
+        self.assertEqual([m["startup"] for m in res["mounts"]], [False, True, True])
+        text = read(self.paths.dispatcher("laptop"))
+        units = " ".join(shlex.quote(c.mount_unit(d)) for d in (timed, old))
+        self.assertIn(f"MOUNT_UNITS=({units})\n", text)
+        self.assertNotIn(f"--no-block {c.mount_unit(never)}", self.calls())
+        lines = read(self.paths.mounts_file("laptop")).splitlines()
+        self.assertEqual(lines, [f"{never}\t/a\tno\t30s\t2G\t\t\t0\t\tno",
+                                 f"{timed}\t/b\tno\t30s\t2G\t\t\t30\t\tyes",
+                                 f"{old}\t/c\tno\t30s\t2G\t\t\t0"])
+        mounts, _ = c.read_mounts(self.paths, "laptop")
+        self.assertEqual([(m.idle, m.startup) for m in mounts], [(0, False), (30, True), (0, True)])
+        d = c.read_connection(self.paths, "laptop").to_dict()
+        self.assertEqual([m.startup for m in c.Connection.from_dict(d).mounts],
+                         [False, True, True])
+        for m in d["mounts"]:
+            del m["startup"]                   # an export from before the setting
+        self.assertEqual([m.startup for m in c.Connection.from_dict(d).mounts],
+                         [True, False, True])
+
     def test_idle_refuses_other_values(self):
         for bad in (45, -10, "10min", "", None, "0\nX=1"):
             with self.assertRaises(c.ValidationError):
