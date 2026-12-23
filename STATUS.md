@@ -143,6 +143,16 @@ The golden files gained only `"idle": 10` in the answers. Tested in
 the sandbox and offscreen; not yet on a real Fedora, nor whether it cures Dolphin. To
 check on Fedora: after a reboot, Never mounts show Mounted before anything opens them.
 
+**Backups written as their owner (2026-12-23):** on retromod, a backup with secrets in
+an NFS-backed folder came out `nobody:nobody 0600` (root_squash maps the root helper to
+nobody, and the fchown was refused and ignored), so restore failed with Permission
+denied. The helper now reads the secrets as root but writes and prunes the file in a
+forked child that drops to the owner (`helper.as_user`: setgroups, setgid, setuid).
+Restore explains an unreadable file (`bk.read_file`). The drop is unit-tested with
+mocked calls only (no root in the sandbox); to check on Fedora: Back up now into the
+NFS folder gives a file owned by you, and it restores. The old nobody-owned file needs
+a chown on the NFS server, or deleting.
+
 **Passcode-locked secrets in backups (built 2026-12-23):** `saddleup/vault.py`
 (GnuPG, a throwaway --homedir per call, passcode through a pipe fd). Setting a passcode
 makes a key pair in the app (user side, ~3 s), sends both armored halves to
@@ -211,8 +221,7 @@ Backups… and More → Restore from backup…, `saddle-up-cli backup show|set|n
   are free; existing connection names are skipped. The app writes its own browsing copy
   of cloud remotes from the backup. Without secrets, restore goes through Import.
 - Not handled: the timer's command names the helper's path when saved, so moving the
-  install (install.sh → package) needs the settings saved again. NFS with root_squash as
-  a backup folder fails (root writes the file); the error shows as the last backup.
+  install (install.sh → package) needs the settings saved again. NFS with root_squash as a backup folder: fixed 2026-12-23, see "Backups written as their owner".
 
 ## Earlier: where we left off (2026-12-21, picking up next on the desktop)
 

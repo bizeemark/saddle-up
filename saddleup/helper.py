@@ -985,6 +985,44 @@ def write_backup_state(paths: Paths, state: dict) -> None:
     write_file(bk.state_path(paths), json.dumps(state, indent=1) + "\n", 0o644)
 
 
+def as_user(owner: pwd.struct_passwd, fn):
+    """fn() run in a child process with owner's user and group, its result returned.
+    Backup files are written this way: as root, a network share that maps root to
+    nobody (NFS root_squash) would leave them owned by nobody, and 0600 at that, so
+    their owner couldn't read them. Not root (the tests): the child just runs fn."""
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:                                    # the child
+        code = 0
+        try:
+            os.close(r)
+            if os.geteuid() == 0:
+                os.setgroups([])
+                os.setgid(owner.pw_gid)
+                os.setuid(owner.pw_uid)
+            os.environ["HOME"] = owner.pw_dir
+            out = {"ok": True, "value": fn()}
+        except BaseException as e:      # noqa: BLE001 - reported to the parent
+            out = {"ok": False, "error": str(e) or type(e).__name__}
+            code = 1
+        try:
+            with os.fdopen(w, "w", encoding="utf-8") as f:
+                json.dump(out, f)
+        finally:
+            os._exit(code)
+    os.close(w)
+    with os.fdopen(r, encoding="utf-8") as f:
+        text = f.read()
+    os.waitpid(pid, 0)
+    try:
+        out = json.loads(text)
+    except ValueError:
+        raise HelperError("Writing the backup stopped unexpectedly.") from None
+    if not out.get("ok"):
+        raise HelperError(out.get("error") or "Writing the backup failed.")
+    return out["value"]
+
+
 def run_backup(paths: Paths, settings: dict) -> dict:
     """Make one backup with the saved settings, prune old ones, record the result."""
     started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
@@ -996,8 +1034,10 @@ def run_backup(paths: Paths, settings: dict) -> dict:
                               "them again in Saddle Up.") from None
         data = bk.build(paths, settings["secrets"],
                         bk.read_key(paths) if settings["secrets"] else None)
-        path = bk.write(settings["dir"], data, owner.pw_uid, owner.pw_gid)
-        pruned = bk.prune(settings["dir"], data["from"], settings["keep"])
+        # Read as root (the secrets are root's), written and pruned as the owner
+        path, pruned = as_user(owner, lambda: (
+            bk.write(settings["dir"], data, owner.pw_uid, owner.pw_gid),
+            bk.prune(settings["dir"], data["from"], settings["keep"])))
     except (OSError, HelperError, ValidationError, c.StateLocked) as e:
         write_backup_state(paths, {"time": started, "ok": False, "error": str(e),
                                    "dir": settings.get("dir", "")})

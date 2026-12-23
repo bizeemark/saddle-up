@@ -923,8 +923,7 @@ class CLI:
            + (f" (deleted {b['pruned']} older)" if b.get("pruned") else ""))
 
     def cmd_restore(self, path: str) -> None:
-        with open(path, encoding="utf-8") as f:
-            data = bk.load(json.load(f))
+        data = bk.read_file(path)
         if not bk.has_secrets(data):
             say("This backup has no keys, passwords or sign-ins: each connection is set "
                 "up again like an import.")

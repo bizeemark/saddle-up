@@ -2498,8 +2498,7 @@ class MainWindow(QMainWindow):
         if not path:
             return
         try:
-            with open(path, encoding="utf-8") as f:
-                data = bk.load(json.load(f))
+            data = bk.read_file(path)
             conns = self.backend.import_data(data)
         except (OSError, json.JSONDecodeError, c.ValidationError, BackendError) as e:
             show_error(self, e, "Restore")

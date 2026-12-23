@@ -232,6 +232,37 @@ def prune(folder: str, host: str, keep: int) -> list[str]:
 
 # ---------------------------------------------------------------- reading one back
 
+def read_file(path: str) -> dict:
+    """A backup or export file, read and checked. A file this account may not read gets
+    an explanation instead of a bare permission error. Raises ValidationError or OSError."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except PermissionError:
+        try:
+            import pwd
+            st = os.stat(path)
+            try:
+                owner = pwd.getpwuid(st.st_uid).pw_name
+            except KeyError:
+                owner = str(st.st_uid)
+        except OSError:
+            owner = "another account"
+        raise ValidationError(
+            f"You can't read {path}: it belongs to {owner} and only its owner may read it. "
+            + ("Backups written to a network share that maps root to nobody (NFS "
+               "root_squash) ended up like this before Saddle Up wrote them as you. Make a "
+               "new backup; to keep this one, give it back to you on the server that holds "
+               "it (chown)." if owner == "nobody" else
+               "Restore it as that account, or give the file to yours (chown).")) from None
+    try:
+        return load(json.loads(text))
+    except ValueError as e:
+        if isinstance(e, ValidationError):
+            raise
+        raise ValidationError(f"{path} isn't a Saddle Up backup or export file.") from None
+
+
 def load(data) -> dict:
     """A backup or export file's content, checked. Raises ValidationError."""
     if not isinstance(data, dict) or data.get("format") not in (FORMAT, "saddle-up-connections"):

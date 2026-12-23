@@ -235,6 +235,36 @@ class BackupTests(HelperTestCase):
         self.assertIn("already in use", res["mount_problems"]["laptop"])
 
 
+class WriteAsOwner(unittest.TestCase):
+    """Backups are written by a child that has become their owner (NFS root_squash)."""
+
+    def test_child_drops_to_the_owner(self):
+        import pwd
+        from unittest import mock
+        from saddleup import helper
+        owner = pwd.struct_passwd(("alex", "x", 1234, 2345, "", "/home/alex", "/bin/sh"))
+        calls = []
+        with mock.patch.object(helper.os, "geteuid", return_value=0), \
+                mock.patch.object(helper.os, "setgroups", lambda g: calls.append(("groups", g))), \
+                mock.patch.object(helper.os, "setgid", lambda g: calls.append(("gid", g))), \
+                mock.patch.object(helper.os, "setuid", lambda u: calls.append(("uid", u))):
+            seen = helper.as_user(owner, lambda: calls + [os.environ["HOME"]])
+        # Groups first, then group, then user (after setuid, setgid would be refused)
+        self.assertEqual(seen, [["groups", []], ["gid", 2345], ["uid", 1234], "/home/alex"])
+        self.assertEqual(calls, [])              # the parent stayed as it was
+
+    def test_child_errors_come_back(self):
+        import pwd
+        from saddleup import helper
+        me = pwd.getpwuid(os.geteuid())
+
+        def fail():
+            raise PermissionError("no way")
+        with self.assertRaises(helper.HelperError) as cm:
+            helper.as_user(me, fail)
+        self.assertIn("no way", str(cm.exception))
+
+
 class BackupValidation(unittest.TestCase):
     def test_settings(self):
         good = bk.validate_settings({"dir": "/home/alex/Backups/", "every": "1w", "keep": "5"})
@@ -265,6 +295,24 @@ class BackupValidation(unittest.TestCase):
         for broken in ({**box, "data": "x"}, {**box, "kind": "other"}, None):
             with self.assertRaises(ValidationError):
                 vault.unlock(broken, PASSCODE)
+
+    def test_read_file_explains_unreadable(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "saddle-up-backup-x-20260101-000000.json")
+            with open(path, "w") as f:
+                json.dump({"format": bk.FORMAT, "connections": []}, f)
+            self.assertEqual(bk.read_file(path)["connections"], [])
+            if os.geteuid() != 0:                # root reads it anyway
+                os.chmod(path, 0)
+                with self.assertRaises(ValidationError) as cm:
+                    bk.read_file(path)
+                self.assertIn("only its owner may read it", str(cm.exception))
+                os.chmod(path, 0o600)
+            with open(path, "w") as f:
+                f.write("not json")
+            with self.assertRaises(ValidationError):
+                bk.read_file(path)
 
     def test_load(self):
         for bad in (None, [], {"format": "x"}, {"format": bk.FORMAT}):
