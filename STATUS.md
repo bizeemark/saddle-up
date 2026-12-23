@@ -113,7 +113,7 @@ user reports everything tried so far works.
   scripts ran in the user's login shell, and zsh stops when a pattern matches nothing.
   Listing folders, storage used and editing `authorized_keys` now send their script to
   `sh` on the remote (`_ssh_script`), so zsh, csh and fish logins work too. Tested with
-  those shells through a stand-in ssh; not yet retried on the TrueNAS.
+  those shells through a stand-in ssh; browsing the TrueNAS confirmed from the GNOME VM.
 
 Not checked on FreeBSD yet: on GNOME, the app's own SSH password window, the file picker
 and dark mode (not reported separately); on both, NFS via mount_nfs (not built), scheduled backups
