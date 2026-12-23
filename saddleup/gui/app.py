@@ -1613,6 +1613,7 @@ class MainWindow(QMainWindow):
         # Left: connections
         self.conn_list = QListWidget()
         self.conn_list.currentRowChanged.connect(self.show_connection)
+        self.conn_list.itemDoubleClicked.connect(lambda _i: self.edit_connection())
         self.conn_list.setMinimumWidth(200)
         self.conn_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.conn_list.customContextMenuRequested.connect(self._connection_menu)
@@ -1634,7 +1635,7 @@ class MainWindow(QMainWindow):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._update_buttons)
-        self.table.doubleClicked.connect(lambda _i: self.show_log())
+        self.table.doubleClicked.connect(lambda _i: self.edit_mount())
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._mount_menu)
 
@@ -1649,7 +1650,7 @@ class MainWindow(QMainWindow):
         self.btn_clone.setToolTip("A new mount that starts as a copy of the selected one, "
                                   "to change into another folder")
         self.btn_remove = button("Remove mount", "list-remove", self.remove_mount)
-        self.btn_disable = button("Disable", "media-playback-pause", self.disable_mount)
+        self.btn_disable = button("Disable mount", "media-playback-pause", self.disable_mount)
         self.btn_start = button("Mount now", "media-playback-start", lambda: self.toggle(True))
         self.btn_stop = button("Unmount", "media-eject", lambda: self.toggle(False))
         self.btn_log = button("Show log", "view-list-text", self.show_log)
@@ -1928,7 +1929,7 @@ class MainWindow(QMainWindow):
         self.btn_clone.setEnabled(m is not None)
         # With the whole connection disabled, enabling one of its mounts does nothing
         self.btn_disable.setEnabled(m is not None and not m.server_disabled)
-        self.btn_disable.setText("Enable" if m and m.disabled else "Disable")
+        self.btn_disable.setText("Enable mount" if m and m.disabled else "Disable mount")
         self.btn_disable.setToolTip(
             "The whole connection is disabled: press Enable connection above"
             if m and m.server_disabled else

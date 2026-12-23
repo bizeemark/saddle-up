@@ -320,11 +320,11 @@ def main():
     row = [x.name for x in win.connections].index("laptop")
     win.conn_list.setCurrentRow(row)
     win.table.selectRow(0)
-    assert win.btn_disable.isEnabled() and win.btn_disable.text() == "Disable"
+    assert win.btn_disable.isEnabled() and win.btn_disable.text() == "Disable mount"
     win.btn_disable.click()
     m = win.desired["laptop"][0]
     assert m.disabled and not win.saved["laptop"][0].disabled and win.btn_apply.isEnabled()
-    assert win.btn_disable.text() == "Enable" and not win.btn_start.isEnabled()
+    assert win.btn_disable.text() == "Enable mount" and not win.btn_start.isEnabled()
     assert "Disabled" in win.table.item(0, 3).text(), win.table.item(0, 3).text()
     toggle = lambda: next(x for x in win.connection_menu().actions() if "able conn" in x.text())
     assert toggle() is win.act_disable_conn and toggle().text() == "Disable connection"

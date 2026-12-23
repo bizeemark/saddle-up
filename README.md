@@ -259,13 +259,13 @@ terminal: `saddle-up-cli edit-mount /var/mnt/projects --idle never`.
 
 To stop using something for a while without setting it up again later, disable it:
 
-- **One mount:** select it and press **Disable** (also in its right-click menu).
+- **One mount:** select it and press **Disable mount** (also in its right-click menu).
 - **A whole connection:** select it and press **Disable connection** in the toolbar (also in
   its right-click menu in the list on the left).
 
 Then **Apply changes**. Everything is kept: the key, passwords and sign-ins, encryption
 settings and every option. Nothing is mounted, at startup or when the folder is opened,
-until you press **Enable** (or **Enable connection**) and apply again. Mounts you disabled
+until you press **Enable mount** (or **Enable connection**) and apply again. Mounts you disabled
 one by one stay disabled when their connection is enabled again.
 
 ![A disabled connection, before Apply changes](docs/screenshots/disabled.png)
