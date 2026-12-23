@@ -197,7 +197,8 @@ class CLI:
                 opts = ", ".join(["read-only" if m.read_only else "read/write"]
                                  + ([] if conn.is_nfs else
                                     [f"refresh {m.refresh}", f"cache {m.cache}"])
-                                 + ([c.idle_note(m)] if self.has_idle(conn) else [])
+                                 + ([c.idle_note(m)] if self.has_idle(conn) else
+                                    [c.startup_note(m)] if conn.is_nfs and m.startup else [])
                                  + (["encrypted"] if m.crypt else [])
                                  + (["hides encrypted"] if m.hide_crypt else []))
                 say(f"    {STATUS_MARKS.get(st.state, ' ')} {m.dir:<28} ← {m.remote}"
@@ -574,6 +575,9 @@ class CLI:
                              lambda v: str(c.validate_idle(v)), str(default or "never"),
                              explain=form_help("mount", "Unmount when idle")))
 
+    def has_startup(self, conn: Connection) -> bool:
+        return c.has_startup(self.b.mode(), conn.kind)
+
     def ask_startup(self, default: bool) -> bool:
         def check(reply: str) -> bool:
             if reply.strip().lower() in ("y", "yes", "n", "no"):
@@ -630,7 +634,7 @@ class CLI:
         idle = c.validate_idle(idle)
         if startup is None:
             startup = (self.ask_startup(c.startup_default(idle))
-                       if interactive and self.has_idle(conn) else c.startup_default(idle))
+                       if interactive and self.has_startup(conn) else c.startup_default(idle))
         if hide_crypt is None:
             hide_crypt = (not crypt and any(x.crypt for x in conn.mounts) and yes_no(
                 "Hide folders in it that have their own encrypted mount?")) \
@@ -701,6 +705,7 @@ class CLI:
                               m.cache)
             if self.has_idle(conn):
                 idle = self.ask_idle(m.idle)
+            if self.has_startup(conn):
                 startup = self.ask_startup(m.startup)
         new = Mount(m.dir, c.validate_remote_path(remote or m.remote),
                     m.read_only if read_only is None else read_only,
@@ -753,6 +758,21 @@ class CLI:
             return
         self.apply(conn.name, c.set_disabled(conn.mounts, off, only),
                    f"{'Disabling' if off else 'Enabling'} {what}")
+
+    def cmd_startup(self, name: str, on: bool) -> None:
+        """Mount at startup on or off for every mount of a connection."""
+        conn = self.find(name)
+        if not self.has_startup(conn):
+            raise BackendError(f"'{conn.name}' mounts are always on here, so they're "
+                               "mounted at startup anyway.")
+        if not conn.mounts:
+            raise BackendError(f"'{conn.name}' has no mounts.")
+        if all(m.startup == on for m in conn.mounts):
+            say(f"Every mount of '{conn.name}' is already "
+                + ("mounted at startup." if on else "left until opened."))
+            return
+        self.apply(conn.name, c.set_startup(conn.mounts, on),
+                   f"Setting Mount at startup {'on' if on else 'off'} for '{conn.name}'")
 
     def cmd_logs(self, local: str) -> None:
         conn, m = self.find_mount(local)
@@ -1221,6 +1241,10 @@ def parser() -> argparse.ArgumentParser:
                        ("enable", "turn a disabled mount or connection back on")):
         sub.add_parser(verb, help=text).add_argument(
             "target", help="a mount's local folder, or a connection's name")
+    st = sub.add_parser("startup", help="Mount at startup on or off for every mount of a "
+                        "connection")
+    st.add_argument("name")
+    st.add_argument("state", choices=["on", "off"])
     sub.add_parser("logs", help="a mount's log").add_argument("local")
     b = sub.add_parser("browse", help="list a remote folder's subfolders")
     b.add_argument("name")
@@ -1290,6 +1314,8 @@ def main(argv: list[str] | None = None, backend: Backend | None = None) -> int:
             cli.cmd_remove_mount(args.local, args.clean_folders)
         elif cmd in ("mount", "unmount"):
             cli.cmd_toggle(args.local, cmd == "mount")
+        elif cmd == "startup":
+            cli.cmd_startup(args.name, args.state == "on")
         elif cmd in ("disable", "enable"):
             cli.cmd_disable(args.target, cmd == "disable")
         elif cmd == "logs":

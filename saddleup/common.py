@@ -222,6 +222,17 @@ def idle_note(m: "Mount") -> str:
     return "stays mounted" if m.startup else "stays mounted once opened"
 
 
+def startup_note(m: "Mount") -> str:
+    """For an NFS mount's list of options (it has no idle setting)."""
+    return "at startup" if m.startup else ""
+
+
+def has_startup(mode: str, kind: str) -> bool:
+    """Whether Mount at startup applies: mounts made when opened, that is rclone ones
+    on regular Fedora and NFS ones everywhere (Linux mounts NFS itself, Atomic too)."""
+    return kind == "nfs" or mode == "automount"
+
+
 def startup_default(idle: int) -> bool:
     """Mounts saved before the Mount at startup setting: those that never unmount when
     idle were made at startup, the others when first opened."""
@@ -1072,6 +1083,11 @@ def set_disabled(mounts: list[Mount], off: bool, mount_dir: str | None = None) -
     if mount_dir is None:
         return [replace(m, server_disabled=off) for m in mounts]
     return [replace(m, disabled=off) if m.dir == mount_dir else m for m in mounts]
+
+
+def set_startup(mounts: list[Mount], on: bool) -> list[Mount]:
+    """All of a connection's mounts with Mount at startup on or off (new objects)."""
+    return [replace(m, startup=on) for m in mounts]
 
 
 def join_connection(new: Mount, mounts: list[Mount]) -> Mount:

@@ -527,8 +527,7 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
 
     # Mounts set to Mount at startup are made at startup and after a reconnect too, not
     # only when first opened
-    eager = [m.dir for m in active if m.startup] \
-        if mode == "automount" and kind != "nfs" else []
+    eager = [m.dir for m in active if m.startup] if c.has_startup(mode, kind) else []
     if active:
         ms.set_network_hook(name, host, port, [m.dir for m in active], start_units,
                             stop_units, kind, eager)

@@ -922,6 +922,7 @@ class AddMountDialog(QDialog):
                                 "mounted when something opens the folder.")
         # Only mounts made on demand by rclone: NFS and always-on ones stay mounted
         self.has_idle = backend.mode() == "automount" and not conn.is_nfs
+        self.has_startup = c.has_startup(backend.mode(), conn.kind)
         if existing:
             self.local.setText(existing.dir)
         src = existing or self.template
@@ -942,6 +943,7 @@ class AddMountDialog(QDialog):
             form.addRow("Cache on this computer up to:", self.cache)
         if self.has_idle:
             form.addRow("Unmount when idle:", self.idle)
+        if self.has_startup:
             form.addRow("", self.startup)
 
         # Encrypted folders (TrueNAS Cloud Sync's Remote Encryption is rclone crypt)
@@ -1004,7 +1006,8 @@ class AddMountDialog(QDialog):
             if not (conn.is_nfs and r[0] in ("New remote files show up within",
                                              "Cache on this computer", "Encrypted folder",
                                              "Hide encrypted folders"))
-            and (self.has_idle or r[0] not in ("Unmount when idle", "Mount at startup"))
+            and (self.has_idle or r[0] != "Unmount when idle")
+            and (self.has_startup or r[0] != "Mount at startup")
             and not (conn.is_ssh and r[0] in ("Encrypted folder", "Hide encrypted folders"))]))
 
         layout = QVBoxLayout(self)
@@ -1685,6 +1688,10 @@ class MainWindow(QMainWindow):
         self.act_disable_conn = action("Disable connection", "media-playback-pause",
                                        self.disable_connection)
         self.act_remove_conn = action("Remove connection", "list-remove", self.remove_connection)
+        # Right-click menu only: every mount of the connection at once (NFS servers tend
+        # to have many shares)
+        self.act_startup_conn = QAction(theme_icon("system-run"), "Mount all at startup", self)
+        self.act_startup_conn.triggered.connect(self.startup_connection)
         self.act_test = action("Test", "network-connect", self.test_connection)
         self.act_test.setToolTip("Check the connection and every mount's folder, with the "
                                  "mounts' own key, password or sign-in")
@@ -1903,7 +1910,10 @@ class MainWindow(QMainWindow):
                 if self.backend.mode() == "service"
                 else self.idle_text(conn))
         if conn.is_nfs:
-            mode = (f"mounted by Linux when opened, stays mounted while {conn.host} can be "
+            starts = {m.startup for m in self.desired.get(conn.name, [])}
+            when = ("at startup" if starts == {True} else "at startup or when opened"
+                    if True in starts else "when opened")
+            mode = (f"mounted by Linux {when}, stays mounted while {conn.host} can be "
                     "reached; options "
                     # A space after each comma, so the option list can wrap too
                     + ", ".join((conn.details.get("options") or c.NFS_DEFAULT_OPTS).split(",")))
@@ -2008,7 +2018,8 @@ class MainWindow(QMainWindow):
         for r, m in enumerate(mounts):
             opts = ", ".join(filter(None, ["read-only" if m.read_only else "read/write"] + (
                 [] if conn.is_nfs else [f"refresh {m.refresh}", f"cache {m.cache}"]) + [
-                                           c.idle_note(m) if on_demand else "",
+                                           c.idle_note(m) if on_demand else
+                                           c.startup_note(m) if conn.is_nfs else "",
                                            "encrypted" if m.crypt else "",
                                            "hides encrypted" if m.hide_crypt else ""]))
             status = self.statuses.get(m.dir)
@@ -2832,6 +2843,15 @@ class MainWindow(QMainWindow):
                                                  mount_dir)
         self.show_connection()
 
+    def startup_connection(self):
+        """Mount at startup on for every mount of the connection, or off when all have
+        it; done by Apply changes."""
+        conn = self.current()
+        if conn:
+            mounts = self.desired.get(conn.name, [])
+            self.desired[conn.name] = c.set_startup(mounts, not all(m.startup for m in mounts))
+            self.show_connection()
+
     def _connection_menu(self, pos):
         item = self.conn_list.itemAt(pos)
         if item is None:
@@ -2843,6 +2863,12 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         for act in (self.act_edit, self.act_test, self.act_disable_conn):
             menu.addAction(act)
+        conn = self.current()
+        mounts = self.desired.get(conn.name, []) if conn else []
+        if mounts and c.has_startup(self.backend.mode(), conn.kind):
+            self.act_startup_conn.setText("Mount none at startup" if all(m.startup for m in mounts)
+                                          else "Mount all at startup")
+            menu.addAction(self.act_startup_conn)
         menu.addSeparator()
         menu.addAction(self.act_remove_conn)
         return menu

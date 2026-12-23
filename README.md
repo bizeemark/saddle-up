@@ -256,10 +256,14 @@ mounted at startup and unmounted once unused. New mounts start ticked; mounts ma
 this setting keep what they did (ticked if set to Never, unticked otherwise).
 **Unmount** on a mount made at startup lasts until the next reconnect, restart, or until
 something opens the folder. Once a folder stays mounted, programs that look in it can pause
-for up to half a minute when the remote is offline. NFS mounts, and all mounts on Atomic
-Fedora and FreeBSD, are always mounted from startup and stay mounted, so they don't have
-these settings. In a terminal: `saddle-up-cli edit-mount /var/mnt/projects --idle never`
-and `--startup` or `--no-startup`.
+for up to half a minute when the remote is offline. NFS mounts are mounted by Linux when
+opened and stay mounted, so they have no idle setting, but they do have **Mount at
+startup** (Atomic Fedora too). rclone mounts on Atomic Fedora and all mounts on FreeBSD
+are always on, mounted at startup, so they have neither. To set it for every mount of a
+connection at once (an NFS server with many shares), right-click the connection: **Mount
+all at startup** or **Mount none at startup**, then **Apply changes**. In a terminal:
+`saddle-up-cli edit-mount /var/mnt/projects --idle never` and `--startup` or
+`--no-startup`, or `saddle-up-cli startup truenas on` for a whole connection.
 
 ### Disabling a mount or a connection
 

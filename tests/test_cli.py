@@ -206,6 +206,21 @@ class CLITests(CLITestCase):
         self.assertIn("before anything opens it", out)                      # ? explained
         self.assertIn("Answer y or n.", out)
 
+    def test_startup_command(self):
+        self.backend.prepare("laptop", "192.168.1.20", 22, "alex", [th.HOST_KEY])
+        dirs = [os.path.join(self.mnt, d) for d in ("one", "two")]
+        for d in dirs:
+            self.assertEqual(self.run_cli("add-mount", "laptop", "/srv/x", d,
+                                          "--idle", "30")[0], 0)
+        startups = lambda: [m.startup for m in c.read_connection(self.paths, "laptop").mounts]
+        self.assertEqual(startups(), [False, False])
+        self.assertEqual(self.run_cli("startup", "laptop", "on")[0], 0)
+        self.assertEqual(startups(), [True, True])
+        code, out = self.run_cli("startup", "laptop", "on")
+        self.assertIn("already", out)
+        self.assertEqual(self.run_cli("startup", "laptop", "off")[0], 0)
+        self.assertEqual(startups(), [False, False])
+
     def test_startup_option(self):
         self.backend.prepare("laptop", "192.168.1.20", 22, "alex", [th.HOST_KEY])
         first, second = (os.path.join(self.mnt, d) for d in ("one", "two"))

@@ -1274,6 +1274,26 @@ class NfsTests(HelperTestCase):
         self.assertEqual(c.read_connection(self.paths, "nas").kind, "nfs")
         self.assertEqual(c.legacy_nfs(self.paths), {})              # ours, not outside
 
+    def test_mount_at_startup(self):
+        """NFS mounts can be mounted at startup too (on Atomic as well): the network
+        script starts their mount units; the others wait to be opened."""
+        self.prepare_nfs()
+        open(self.paths.ostree_flag, "w").close()
+        cam, tv = os.path.join(self.mnt, "camera"), os.path.join(self.mnt, "tv")
+        res = self.apply([{"dir": cam, "remote": "/mnt/data/camera", "startup": True},
+                          {"dir": tv, "remote": "/mnt/data/tv"}], name="nas")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual([m["startup"] for m in res["mounts"]], [True, False])
+        disp = read(self.paths.dispatcher("nas"))
+        self.assertIn(f"MOUNT_UNITS=({shlex.quote(c.mount_unit(cam))})\n", disp)
+        self.assertEqual(c.has_startup("service", "nfs"), True)
+        self.assertEqual(c.has_startup("service", "sftp"), False)
+        # All of them at once, as the connection's right-click menu does
+        mounts = c.set_startup(c.read_connection(self.paths, "nas").mounts, True)
+        self.assertTrue(self.apply([m.to_dict() for m in mounts], name="nas")["ok"])
+        units = " ".join(shlex.quote(c.mount_unit(d)) for d in (cam, tv))
+        self.assertIn(f"MOUNT_UNITS=({units})\n", read(self.paths.dispatcher("nas")))
+
     def test_refuses_encryption_and_bad_options(self):
         self.prepare_nfs()
         res = self.apply([{"dir": os.path.join(self.mnt, "x"), "remote": "/x",

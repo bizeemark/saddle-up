@@ -143,6 +143,15 @@ The golden files gained only `"idle": 10` in the answers. Tested in
 the sandbox and offscreen; not yet on a real Fedora, nor whether it cures Dolphin. To
 check on Fedora: after a reboot, Never mounts show Mounted before anything opens them.
 
+**Mount at startup for NFS (2026-12-23):** NFS mounts are automount units too (when
+opened, never unmounted), so they now get the checkbox (regular and Atomic Fedora;
+`c.has_startup(mode, kind)`), and the helper puts ticked ones in MOUNT_UNITS. Existing NFS
+mounts made by the GUI with idle 0 and no startup column read as startup on (the idle
+default), so after an Apply they mount at startup. Connection right-click menu: Mount all
+/ none at startup (`c.set_startup`, then Apply); CLI `startup NAME on|off`. The README had
+wrongly said NFS mounts were always mounted from startup. To check on retromod: truenas →
+Mount all at startup → Apply, reboot, every share shows Mounted before opening.
+
 **Backups written as their owner (2026-12-23):** on retromod, a backup with secrets in
 an NFS-backed folder came out `nobody:nobody 0600` (root_squash maps the root helper to
 nobody, and the fchown was refused and ignored), so restore failed with Permission

@@ -247,7 +247,7 @@ def main():
     wait(qapp)
     assert not mdlg.refresh.isVisibleTo(mdlg) and not mdlg.crypt.isVisibleTo(mdlg)
     assert not mdlg.has_idle and not mdlg.idle.isVisibleTo(mdlg)
-    assert not mdlg.startup.isVisibleTo(mdlg)
+    assert mdlg.startup.isVisibleTo(mdlg)              # NFS mounts can mount at startup
     mdlg.folders.clear()
     mdlg.close()
     # Editing: a listing that fails keeps the mount's own folder (Save mustn't make it /)
@@ -349,6 +349,20 @@ def main():
     assert [x.active for x in win.desired["laptop"]] == [False, True]
     win.discard()
     assert win.desired == win.saved and "(disabled)" not in win.conn_list.item(row).text()
+
+    # Mount all / none at startup, from the connection's right-click menu
+    starter = lambda: next(x for x in win.connection_menu().actions() if "at startup" in x.text())
+    first = starter().text()
+    starter().trigger()
+    assert all(x.startup for x in win.desired["laptop"]) and win.btn_apply.isEnabled()
+    assert starter().text() == "Mount none at startup", first
+    starter().trigger()
+    assert not any(x.startup for x in win.desired["laptop"])
+    win.discard()
+    nas_row = [x.name for x in win.connections].index("nas")
+    win.conn_list.setCurrentRow(nas_row)
+    assert any("at startup" in x.text() for x in win.connection_menu().actions())
+    win.conn_list.setCurrentRow(row)
 
     # Import: prefilled dialog for an exported SSH connection
     data = backend.export_data(backend.connections)
