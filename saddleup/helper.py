@@ -860,8 +860,9 @@ def cmd_test(name: str) -> dict:
                         "error": (out.stderr.strip().splitlines() or [""])[-1][:300]})
     if c.info_kind(paths, name) == "sftp":
         key_ok = key_works(paths, name)
-        if not key_ok and not tail:
-            tail = "The remote doesn't accept this connection's key."
+        if not key_ok and (not tail or "unable to authenticate" in tail):
+            tail = ("The remote doesn't accept the key Saddle Up made for this connection "
+                    "(not your own SSH key).")
     return {"name": name, "works": works, "error": "" if works else tail, "folders": folders}
 
 

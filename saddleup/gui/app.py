@@ -2074,8 +2074,10 @@ class MainWindow(QMainWindow):
                 then(name)
             dlg = TextDialog(self, "Add the key yourself",
                              f"The key couldn't be added automatically:\n{err}\n\n"
-                             f"Add this line to {user}@{host}:~/.ssh/authorized_keys, then "
-                             f"use Edit → Save and connect again:\n\n{result['pubkey']}\n",
+                             "Once your own SSH login works, Edit → Save and connect adds "
+                             "the connection's key (key 2) for you.\n\nOr add key 2 by hand: "
+                             f"put this line in {user}@{host}:~/.ssh/authorized_keys, then "
+                             f"use Test:\n\n{result['pubkey']}\n",
                              copy=result["pubkey"], copy_label="Copy key")
             dlg.exec()
 
@@ -2614,8 +2616,8 @@ class MainWindow(QMainWindow):
                             "accept this connection's password or sign-in, so the mounts "
                             "can't connect. Check it with Edit.")
         elif result.get("key_ok") is False:
-            problems.append(f"{host} doesn't accept this connection's key yet, so "
-                            "the mounts can't connect. Use Edit → Save and connect to add it.")
+            problems.append(f"{host} doesn't accept the key Saddle Up made for this "
+                            "connection yet (not your own SSH key), so the mounts can't connect. Use Edit → Save and connect to add it.")
         elif result.get("readable") is False:
             problems.append("The key works, but rclone couldn't read the first remote "
                             "folder. Check that it exists.")

@@ -310,8 +310,10 @@ class CLI:
             ok(f"'{name}' is ready" + (f" (replaced {dropped} older key)" if dropped else ""))
         except BackendError as e:
             warn(f"The key couldn't be added: {e}")
-            say(f"Add this line to {user}@{host}:~/.ssh/authorized_keys, then run "
-                f"'saddle-up-cli edit {name}':\n\n{result['pubkey']}\n")
+            say(f"\nOnce your own SSH login works, 'saddle-up-cli edit {name}' adds the "
+                "connection's key (key 2) for you.\nOr add key 2 by hand: put this line in "
+                f"{user}@{host}:~/.ssh/authorized_keys, then check it with "
+                f"'saddle-up-cli test {name}':\n\n{result['pubkey']}\n")
             offer_copy(result["pubkey"])
 
     def sign_in(self, kind: str, client_id: str, secret: str) -> str:
@@ -458,7 +460,9 @@ class CLI:
                 self.b.remove_pubkey(conn, publine)
                 ok(f"Removed its key from {conn.user}@{conn.host}")
             except BackendError as e:
-                warn(f"Couldn't remove its key from {conn.host}: {e}")
+                warn(str(e))
+                say(f"To remove key 2 by hand, delete this line from {conn.user}@{conn.host}:"
+                    f"~/.ssh/authorized_keys:\n\n{publine}\n")
         result = self.b.remove_connection(name, clean=clean)
         self.b.set_connection_base(name, None)
         ok(f"Removed '{name}'")
@@ -470,7 +474,11 @@ class CLI:
         say(f"{doing} (sudo)…")
         result = self.b.apply(name, mounts, secrets, clean_dirs)
         self.report_left(result)
-        if result.get("key_ok") is False:
+        if result.get("key_ok") is False and result.get("kind") in (None, "sftp"):
+            warn(f"The remote doesn't accept the key Saddle Up made for '{name}' (not your "
+                 "own SSH key), so the mounts can't connect. Add it with "
+                 f"'saddle-up-cli edit {name}'.")
+        elif result.get("key_ok") is False:
             warn("The connection's key, password or sign-in isn't accepted, so the mounts "
                  f"can't connect. Check it with 'saddle-up-cli edit {name}'.")
         elif result.get("readable") is False:

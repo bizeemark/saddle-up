@@ -159,6 +159,16 @@ polkit). Then `saddle-up-cli` (menus) or `saddle-up`.
 Rerun **Edit → Save and connect** if the remote ever stops accepting the key, for
 example after you've cleaned up its `authorized_keys`.
 
+**Two keys per SSH connection:** the remote user's `authorized_keys` needs both.
+
+1. **Your own SSH key** (or password, if the remote takes one) logs in as you, to browse
+   folders and to add or remove key 2.
+2. **The connection's key**, made by Saddle Up, is used only by the mounts.
+
+If the remote takes keys only (TrueNAS often does), add your own public key there first.
+Without it, key 2 can still be added by hand and
+`saddle-up-cli add-mount NAME /remote/folder` works, but browsing doesn't.
+
 **Keys on the remote:** setting up a connection adds its key to the remote user's
 `~/.ssh/authorized_keys` and drops older keys this app made for the same connection on
 this computer (`restrict` lines ending `rclone-<name>@<this computer>`), so re-creating a

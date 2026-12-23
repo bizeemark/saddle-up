@@ -427,6 +427,51 @@ class BackendTests(HelperTestCase):
         self.assertEqual(read(auth), others)
         self.assertEqual(os.listdir(os.path.dirname(auth)), ["authorized_keys"])
 
+    def _ssh_refuses(self, stderr):
+        with open(os.path.join(self.stubs, "ssh"), "w") as f:
+            f.write(f"#!/bin/bash\necho '{stderr}' >&2\nexit 255\n")
+
+    def test_refused_login_says_which_key(self):
+        home = os.path.join(self.root, "myhome")
+        os.makedirs(os.path.join(home, ".ssh"))
+        os.environ["HOME"] = home
+        conn = c.Connection("nas", "192.168.1.10", 2222, "alex")
+        self._ssh_refuses("alex@192.168.1.10: Permission denied (publickey).")
+
+        def message(fn, *args):
+            with self.assertRaises(self.BackendError) as e:
+                fn(*args)
+            return str(e.exception)
+
+        text = message(self.backend.remote_home, conn)
+        for part in ("Permission denied (publickey)", "Your own SSH key", "made for 'nas'",
+                     "doesn't take passwords", "ssh-keygen -t ed25519",
+                     "ssh -p 2222 alex@192.168.1.10", "press Enter"):
+            self.assertIn(part, text)
+        self.assertIn("Your own SSH key", message(self.backend.list_dirs, conn, "/mnt"))
+
+        pub = os.path.join(home, ".ssh", "id_ed25519.pub")
+        open(pub, "w").close()
+        self.backend.terminal = True
+        text = message(self.backend.remote_home, conn)
+        self.assertIn(pub, text)
+        self.assertNotIn("ssh-keygen", text)
+        self.assertIn("saddle-up-cli add-mount nas /remote/folder", text)
+
+        text = message(self.backend.install_pubkey, conn, "restrict ssh-ed25519 AAAA rclone-nas@t")
+        self.assertIn("To fix key 1", text)
+        self.assertNotIn("skip browsing", text)
+        self.assertNotIn("To fix key 1", message(self.backend.remove_pubkey, conn,
+                                                 "ssh-ed25519 AAAA rclone-nas@t"))
+
+        self._ssh_refuses("alex@192.168.1.10: Permission denied (publickey,password).")
+        self.assertNotIn("take passwords", message(self.backend.remote_home, conn))
+        # Other failures aren't about keys
+        for err in ("ssh: connect to host 192.168.1.10 port 22: No route to host",
+                    "Host key verification failed.", "ls: x: Permission denied"):
+            self._ssh_refuses(err)
+            self.assertNotIn("two keys", message(self.backend.remote_home, conn))
+
     def test_remove_pubkey_without_file(self):
         self._ssh_runs_locally()
         os.environ["HOME"] = os.path.join(self.root, "nohome")

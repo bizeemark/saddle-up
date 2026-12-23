@@ -11,6 +11,7 @@ All methods may block, so the GUI calls them from worker threads.
 from __future__ import annotations
 
 import getpass
+import glob
 import json
 import os
 import re
@@ -811,6 +812,44 @@ class Backend:
         except subprocess.TimeoutExpired as e:
             raise BackendError(f"{conn.host} didn't answer in time.") from e
 
+    def _login_error(self, conn: Connection, what: str, stderr: str, use: str) -> str:
+        """The message for a failed ssh as the user. When the remote refused the login, it
+        says which of the two keys that was, since the connection's own key can be fine.
+        use: "browse", "add" or "remove"."""
+        err = stderr.strip()
+        text = f"{what}: {err or 'ssh failed'}"
+        refused = re.search(r"Permission denied \(([^)]*)\)", err)
+        if not refused and "Too many authentication failures" not in err:
+            return text
+        login = f"{conn.user}@{conn.host}"
+        text += ("\n\nSSH connections use two keys, each added on the remote separately:\n"
+                 f"  1. Your own SSH key, to log in as {login}. Used to browse folders and to "
+                 "add or remove key 2. This is the one that was refused.\n"
+                 f"  2. The key Saddle Up made for '{conn.name}'. Used only by the mounts.")
+        if use == "remove":
+            return text
+        if refused and "password" not in refused[1] and "keyboard" not in refused[1]:
+            text += f"\n\n{conn.host} doesn't take passwords here, so key 1 has to be added first."
+        pubs = sorted(glob.glob(os.path.expanduser("~/.ssh/*.pub")))
+        if pubs:
+            text += ("\n\nTo fix key 1, add your public key as its own line in "
+                     f"{login}:~/.ssh/authorized_keys (on a NAS, in that user's settings), "
+                     "keeping the lines already there. Public keys on this computer:\n"
+                     + "\n".join(f"    {p}" for p in pubs))
+        else:
+            text += ("\n\nTo fix key 1, make a key with 'ssh-keygen -t ed25519' (there's none "
+                     "in ~/.ssh on this computer), then add its .pub line to "
+                     f"{login}:~/.ssh/authorized_keys (on a NAS, in that user's settings), "
+                     "keeping the lines already there.")
+        port = "" if conn.port == 22 else f"-p {conn.port} "
+        text += f"\nCheck it with: ssh {port}{login}"
+        if use == "browse":
+            text += ("\n\nOr skip browsing, which needs only key 2: "
+                     + (f"saddle-up-cli add-mount {conn.name} /remote/folder" if self.terminal
+                        else "type the remote folder's path and press Enter. It's "
+                        "kept even though it can't be listed."))
+        return text
+
     # Edits ~/.ssh/authorized_keys on the remote. The key line comes on stdin. Lines holding
     # the same key, and older keys this app made for the same connection on this computer
     # ("restrict ... rclone-<name>@<host>" with the same comment), are dropped; in "add"
@@ -836,8 +875,9 @@ cat "$t" > "$f" && rm -f "$t"
         out = self._ssh(conn, self.AUTH_KEYS_SCRIPT % mode, input_text=publine + "\n",
                         timeout=180)
         if out.returncode != 0:
-            raise BackendError(f"Couldn't {what} the key on the remote: "
-                               + (out.stderr.strip() or f"ssh exited with code {out.returncode}"))
+            raise BackendError(self._login_error(
+                conn, f"Couldn't {what} the key on the remote",
+                out.stderr.strip() or f"ssh exited with code {out.returncode}", mode))
         try:
             return int(out.stdout.strip().splitlines()[-1])
         except (ValueError, IndexError):
@@ -863,7 +903,8 @@ cat "$t" > "$f" && rm -f "$t"
             return "/"
         out = self._ssh(conn, "pwd")
         if out.returncode != 0:
-            raise BackendError("Couldn't log in to browse: " + (out.stderr.strip() or "ssh failed"))
+            raise BackendError(self._login_error(conn, "Couldn't log in to browse",
+                                                 out.stderr, "browse"))
         return out.stdout.strip() or "/"
 
     def list_dirs(self, conn: Connection, path: str) -> list[str]:
@@ -879,8 +920,9 @@ cat "$t" > "$f" && rm -f "$t"
         if out.returncode == 3:
             raise BackendError(f"{path} doesn't exist or can't be opened.")
         if out.returncode != 0:
-            raise BackendError("Couldn't list the folder: "
-                               + (out.stderr.strip() or f"ssh exited with code {out.returncode}"))
+            raise BackendError(self._login_error(
+                conn, "Couldn't list the folder",
+                out.stderr.strip() or f"ssh exited with code {out.returncode}", "browse"))
         return sorted((d for d in out.stdout.splitlines() if d), key=str.lower)
 
     # ---------------------------------------------------------- mounts
