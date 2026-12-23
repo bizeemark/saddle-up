@@ -41,7 +41,8 @@ Saddle Up is a Qt app, made on KDE Plasma, and works the same on GNOME:
 - **GNOME:** it uses GNOME's file picker (through xdg-desktop-portal), finds its icons in
   GNOME's Adwaita theme (the plain ones, drawn in the text colour, so they show in dark
   mode too), and asks
-  for SSH passwords in its own small window, since GNOME has no askpass program. It still
+  for SSH passwords in its own small window, since GNOME has no askpass program. It follows GNOME's light or
+  dark setting. It still
   looks like a Qt app rather than a GTK one.
 - **Both:** mounting and unmounting ask for your password through the desktop's own polkit
   prompt, and Discover or GNOME Software lists the app and offers its updates.

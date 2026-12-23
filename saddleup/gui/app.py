@@ -11,7 +11,7 @@ import time
 import traceback
 from typing import Callable
 
-from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
@@ -25,12 +25,22 @@ from .. import backup as bk
 from .. import common as c
 from ..common import Connection, Mount
 from .backend import Backend, BackendError, Cancelled, FakeBackend
-from .icons import is_gnome, theme_icon, use_desktop_style
+from .desktop import is_dark, is_gnome, use_desktop_style
+from .icons import theme_icon
 
 APP_NAME = "Saddle Up!"
 APP_SUBTITLE = "network drive mount manager"
 STATUS_COLOURS = {"mounted": "#2e7d32", "ready": "#1565c0", "connecting": "#ef6c00",
                   "off": "#757575", "failed": "#c62828", "not-applied": "#6a1b9a"}
+# The same colours, light enough to read on a dark background
+STATUS_COLOURS_DARK = {"mounted": "#81c784", "ready": "#64b5f6", "connecting": "#ffb74d",
+                       "off": "#b0b0b0", "failed": "#ef9a9a", "not-applied": "#ce93d8"}
+
+
+def status_colour(state: str) -> str:
+    dark = is_dark(QApplication.palette())
+    return (STATUS_COLOURS_DARK if dark else STATUS_COLOURS).get(
+        state, "#b0b0b0" if dark else "#757575")
 
 
 # ---------------------------------------------------------------- background work
@@ -269,7 +279,7 @@ class NfsOptionsDialog(QDialog):
         try:
             self.preview.setText(f"<tt>{self.text() or '(Linux defaults)'}</tt>")
         except c.ValidationError as e:
-            self.preview.setText(f"<span style='color:#b71c1c'>{e}</span>")
+            self.preview.setText(f"<span style='color:{status_colour("failed")}'>{e}</span>")
 
     def _accept(self):
         try:
@@ -1836,7 +1846,7 @@ class MainWindow(QMainWindow):
             for col, value in enumerate(cells):
                 item = QTableWidgetItem(value)
                 if col == 3:
-                    item.setForeground(QColor(STATUS_COLOURS.get(state, "#757575")))
+                    item.setForeground(QColor(status_colour(state)))
                 self.table.setItem(r, col, item)
             if selected and m.dir == selected.dir:
                 self.table.selectRow(r)
@@ -2650,6 +2660,12 @@ class MainWindow(QMainWindow):
         self.jobs.run(lambda: self.backend.logs(conn, m),
                       lambda text: TextDialog(self, f"Log for {m.dir}", text).exec(),
                       busy="Reading the log…")
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        # Light/dark switched: the status colours are set per cell (timer: set up last)
+        if event.type() == QEvent.Type.PaletteChange and hasattr(self, "timer"):
+            self._fill_table()
 
     def closeEvent(self, event):
         changed = [n for n in self.desired if self.desired[n] != self.saved.get(n)]

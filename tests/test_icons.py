@@ -83,7 +83,7 @@ class AdwaitaTest(unittest.TestCase):
                 QIcon.setThemeName("Adwaita")
 
     def test_gnome_dialog_buttons_have_no_icons(self):
-        from saddleup.gui.icons import use_desktop_style
+        from saddleup.gui.desktop import use_desktop_style
         old = self.qapp.style().objectName()
         with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "KDE"}):
             before = self.qapp.style()

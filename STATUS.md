@@ -114,9 +114,15 @@ user reports everything tried so far works.
   Listing folders, storage used and editing `authorized_keys` now send their script to
   `sh` on the remote (`_ssh_script`), so zsh, csh and fish logins work too. Tested with
   those shells through a stand-in ssh; browsing the TrueNAS confirmed from the GNOME VM.
+- Found: GNOME's dark mode only darkened the title bar. Qt reports the dark scheme but
+  keeps the light GTK colours (same with Qt 6.12 on Linux, so not only FreeBSD).
+  `saddleup/gui/desktop.py` now sets dark colours itself on GNOME when Qt hasn't, reading
+  `gsettings`, and follows a switch while open. Status colours have lighter versions for
+  any dark background, KDE's too. Tested on a virtual display with a mock settings
+  portal; not yet seen on the GNOME VM.
 
 Not checked on FreeBSD yet: on GNOME, the app's own SSH password window, the file picker
-and dark mode (not reported separately); on both, NFS via mount_nfs (not built), scheduled backups
+(not reported separately) and the dark mode fix; on both, NFS via mount_nfs (not built), scheduled backups
 (cron), a busy mount on Apply, and removing a mount or connection in the window. Open
 idea: a browsing fallback for computers without the user's own SSH login.
 

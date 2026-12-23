@@ -13,11 +13,10 @@ too (the adwaita-icon-theme-legacy package), the window would otherwise mix both
 
 from __future__ import annotations
 
-import os
-
 from PySide6.QtCore import QRect, QSize
 from PySide6.QtGui import QGuiApplication, QIcon, QIconEngine, QPainter, QPalette, QPixmap
-from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle
+
+from .desktop import is_gnome
 
 # Name the app asks for -> other names to try, nearest first (mostly what Adwaita has)
 ALTERNATIVES: dict[str, tuple[str, ...]] = {
@@ -34,28 +33,6 @@ ALTERNATIVES: dict[str, tuple[str, ...]] = {
     "folder-dropbox": ("folder-cloud", "folder-remote", "folder-network"),
     "im-google": ("dialog-password",),
 }
-
-
-def is_gnome(environ=os.environ) -> bool:
-    """Whether this is a GNOME session (also Ubuntu's "ubuntu:GNOME" and the like)."""
-    return "gnome" in (d.strip().lower()
-                       for d in environ.get("XDG_CURRENT_DESKTOP", "").split(":"))
-
-
-class _PlainButtonsStyle(QProxyStyle):
-    """The default style, without Qt's own icons on OK, Cancel and the like: GNOME's
-    dialog buttons have none, and Qt would take full-colour ones."""
-
-    def styleHint(self, hint, option=None, widget=None, returnData=None):
-        if hint == QStyle.StyleHint.SH_DialogButtonBox_ButtonsHaveIcons:
-            return 0
-        return super().styleHint(hint, option, widget, returnData)
-
-
-def use_desktop_style(app: QApplication) -> None:
-    """Fit dialog buttons to GNOME; other desktops keep their own style untouched."""
-    if is_gnome():
-        app.setStyle(_PlainButtonsStyle())
 
 
 class _TintedEngine(QIconEngine):
