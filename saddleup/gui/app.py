@@ -25,7 +25,7 @@ from .. import backup as bk
 from .. import common as c
 from ..common import Connection, Mount
 from .backend import Backend, BackendError, Cancelled, FakeBackend
-from .icons import theme_icon
+from .icons import is_gnome, theme_icon, use_desktop_style
 
 APP_NAME = "Saddle Up!"
 APP_SUBTITLE = "network drive mount manager"
@@ -2671,8 +2671,7 @@ def portal_theme_args(qt_args: list[str], environ=os.environ,
     """On GNOME, Qt's arguments for the xdg-desktop-portal platform theme, so file dialogs
     are GNOME's own picker. Nothing anywhere else (KDE keeps its own Qt integration), when
     QT_QPA_PLATFORMTHEME or -platformtheme already chooses, or when Qt lacks the plugin."""
-    desktops = [d.strip().lower() for d in environ.get("XDG_CURRENT_DESKTOP", "").split(":")]
-    if "gnome" not in desktops or "QT_QPA_PLATFORMTHEME" in environ:
+    if not is_gnome(environ) or "QT_QPA_PLATFORMTHEME" in environ:
         return []
     if any(a in ("-platformtheme", "--platformtheme") or a.startswith("-platformtheme=")
            for a in qt_args):
@@ -2692,6 +2691,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="show sample connections; change nothing")
     args, qt_args = parser.parse_known_args(argv if argv is not None else sys.argv[1:])
     app = QApplication([sys.argv[0], *portal_theme_args(qt_args), *qt_args])
+    use_desktop_style(app)
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName("saddle-up")
     app.setWindowIcon(app_icon())

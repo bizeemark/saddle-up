@@ -39,9 +39,11 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit, QMessageBox
 
     from .app import APP_NAME, app_icon, portal_theme_args
+    from .icons import use_desktop_style
 
     qapp = QApplication([sys.argv[0] if sys.argv else "saddle-up-askpass",
                          *portal_theme_args([])])
+    use_desktop_style(qapp)
     qapp.setApplicationName(APP_NAME)
     qapp.setDesktopFileName("saddle-up")
     qapp.setWindowIcon(app_icon())

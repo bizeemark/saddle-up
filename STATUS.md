@@ -104,10 +104,11 @@ user reports everything tried so far works.
   fstab, `WaylandEnable=false` in `/usr/local/etc/gdm/custom.conf`, `dbus_enable` and
   `gdm_enable` set to YES. The first login screen takes a while; GDM's
   `g_dbus_proxy_new_for_bus_sync` assertion on the console did no harm.
-- Cosmetic: toolbar and button icons are a mix of old full-colour and symbolic ones.
-  `theme_icon()` takes any full-colour match before the symbolic versions, so an installed
-  legacy icon theme probably supplies some of them (not confirmed). Possible fix: try
-  symbolic first on GNOME (not built).
+- Found: toolbar and button icons were a mix of old full-colour and plain ones, because
+  FreeBSD's `adwaita-icon-theme` always installs `adwaita-icon-theme-legacy`, and
+  `theme_icon()` took any full-colour match first. Now, on GNOME only, it tries the
+  symbolic versions first, and dialog buttons (OK, Cancel) have no icons, like GNOME's own
+  (`use_desktop_style`). Tested offscreen; not yet seen on the GNOME VM.
 
 Not checked on FreeBSD yet: on GNOME, the app's own SSH password window, the file picker
 and dark mode (not reported separately); on both, NFS via mount_nfs (not built), scheduled backups
@@ -116,7 +117,7 @@ idea: a browsing fallback for computers without the user's own SSH login.
 
 Next:
 
-1. FreeBSD: the unchecked items above and the GNOME icons; then a port/pkg, and NFS
+1. FreeBSD: the unchecked items above, and a look at the new GNOME icons; then a port/pkg, and NFS
    through `mount_nfs`, if wanted.
 2. Try the scheduled backups for real: checklist 31 confirmed on the desktop
    (2026-12-22: weekly, keep 3, no secrets, folder on an NFS share through a symlinked

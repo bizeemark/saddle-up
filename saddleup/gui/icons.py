@@ -6,12 +6,18 @@ does). So theme_icon() tries the name, then GNOME's nearest equivalents, then th
 "-symbolic" versions of both. Symbolic icons are drawn in one dark grey, so they are
 recoloured to the window's text colour at paint time, the way GTK does, which keeps them
 visible in dark mode and greyed out on disabled buttons.
+
+On GNOME the symbolic versions come first: with Adwaita's old full-colour icons installed
+too (the adwaita-icon-theme-legacy package), the window would otherwise mix both kinds.
 """
 
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import QRect, QSize
 from PySide6.QtGui import QGuiApplication, QIcon, QIconEngine, QPainter, QPalette, QPixmap
+from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle
 
 # Name the app asks for -> other names to try, nearest first (mostly what Adwaita has)
 ALTERNATIVES: dict[str, tuple[str, ...]] = {
@@ -28,6 +34,28 @@ ALTERNATIVES: dict[str, tuple[str, ...]] = {
     "folder-dropbox": ("folder-cloud", "folder-remote", "folder-network"),
     "im-google": ("dialog-password",),
 }
+
+
+def is_gnome(environ=os.environ) -> bool:
+    """Whether this is a GNOME session (also Ubuntu's "ubuntu:GNOME" and the like)."""
+    return "gnome" in (d.strip().lower()
+                       for d in environ.get("XDG_CURRENT_DESKTOP", "").split(":"))
+
+
+class _PlainButtonsStyle(QProxyStyle):
+    """The default style, without Qt's own icons on OK, Cancel and the like: GNOME's
+    dialog buttons have none, and Qt would take full-colour ones."""
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        if hint == QStyle.StyleHint.SH_DialogButtonBox_ButtonsHaveIcons:
+            return 0
+        return super().styleHint(hint, option, widget, returnData)
+
+
+def use_desktop_style(app: QApplication) -> None:
+    """Fit dialog buttons to GNOME; other desktops keep their own style untouched."""
+    if is_gnome():
+        app.setStyle(_PlainButtonsStyle())
 
 
 class _TintedEngine(QIconEngine):
@@ -74,18 +102,17 @@ class _TintedEngine(QIconEngine):
 
 def theme_icon(*names: str) -> QIcon:
     """The first of names (each with its ALTERNATIVES) that the icon theme has; symbolic
-    versions are recoloured. An empty icon when there's none at all."""
+    versions are recoloured, and come first on GNOME. An empty icon when there's none."""
     candidates: list[str] = []
     for name in names:
         for n in (name, *ALTERNATIVES.get(name, ())):
             if n not in candidates:
                 candidates.append(n)
-    for n in candidates:
-        if QIcon.hasThemeIcon(n):
-            return QIcon.fromTheme(n)
-    for n in candidates:
-        if QIcon.hasThemeIcon(n + "-symbolic"):
-            return QIcon(_TintedEngine(QIcon.fromTheme(n + "-symbolic")))
+    for suffix in ("-symbolic", "") if is_gnome() else ("", "-symbolic"):
+        for n in candidates:
+            if QIcon.hasThemeIcon(n + suffix):
+                icon = QIcon.fromTheme(n + suffix)
+                return QIcon(_TintedEngine(icon)) if suffix else icon
     # Qt's own fallback: "folder-network" -> "folder"
     return QIcon.fromTheme(names[0]) if names else QIcon()
 
