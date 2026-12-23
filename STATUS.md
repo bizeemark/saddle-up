@@ -119,10 +119,10 @@ user reports everything tried so far works.
   `saddleup/gui/desktop.py` now sets dark colours itself on GNOME when Qt hasn't, reading
   `gsettings`, and follows a switch while open. Status colours have lighter versions for
   any dark background, KDE's too. Tested on a virtual display with a mock settings
-  portal; not yet seen on the GNOME VM.
+  portal; opening in dark confirmed on the GNOME VM.
 
 Not checked on FreeBSD yet: on GNOME, the app's own SSH password window, the file picker
-(not reported separately) and the dark mode fix; on both, NFS via mount_nfs (not built), scheduled backups
+and switching light/dark with the window open (none reported separately); on both, NFS via mount_nfs (not built), scheduled backups
 (cron), a busy mount on Apply, and removing a mount or connection in the window. Open
 idea: a browsing fallback for computers without the user's own SSH login.
 
