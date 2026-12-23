@@ -18,6 +18,7 @@ import hashlib
 import os
 import re
 import shlex
+import shutil
 import subprocess
 
 from .common import Mount, Paths
@@ -95,6 +96,7 @@ class RcdMounts:
 
     def __init__(self, paths: Paths):
         self.paths = paths
+        self.elevate = "pkexec"     # how start/stop get root: the backend sets pkexec or sudo
 
     def _script(self, mount_dir: str) -> str:
         return os.path.join(self.paths.rc_dir, service_name(mount_dir))
@@ -232,8 +234,16 @@ class RcdMounts:
     def _user_service(self, action: str, mount_dir: str) -> None:
         cmd = ["service", service_name(mount_dir), action]
         if os.geteuid() != 0:
-            cmd = ["pkexec", *cmd]
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            elevate = self.elevate
+            if not shutil.which(elevate):
+                elevate = next((e for e in ("sudo", "pkexec", "doas") if shutil.which(e)), "")
+            if not elevate:
+                raise RuntimeError("Starting or stopping a mount needs root: install sudo "
+                                   "or polkit (pkexec).")
+            cmd = [elevate, *cmd]
+        # sudo asks for the password on the terminal, so only the output is captured
+        out = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             timeout=120)
         if out.returncode != 0:
             raise RuntimeError(out.stderr.strip() or f"service {action} failed")
 

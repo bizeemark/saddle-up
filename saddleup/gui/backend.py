@@ -883,15 +883,19 @@ cat "$t" > "$f" && rm -f "$t"
 
     # ---------------------------------------------------------- mounts
     def start(self, mount: Mount) -> None:
+        # Mount systems that need root for this (rc.d) ask the way the app does:
+        # pkexec in the window, sudo in saddle-up-cli
+        self.mounts.elevate = self.elevate
         try:
             self.mounts.start(mount.dir)
-        except RuntimeError as e:
+        except (RuntimeError, OSError) as e:
             raise BackendError(str(e)) from None
 
     def stop(self, mount: Mount) -> None:
+        self.mounts.elevate = self.elevate
         try:
             self.mounts.stop(mount.dir)
-        except RuntimeError as e:
+        except (RuntimeError, OSError) as e:
             raise BackendError(str(e)) from None
 
     def logs(self, conn: Connection, mount: Mount) -> str:

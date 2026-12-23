@@ -247,6 +247,31 @@ class RcdUnit(unittest.TestCase):
                             f.write("2026/12/22 Fatal error: failed to mount\n")
                         self.assertEqual(ms.status(d), "failed")
 
+    def test_start_stop_use_the_apps_way_to_get_root(self):
+        ms = rcd_mounts.RcdMounts(Paths(root="/nonexistent"))
+        ran = []
+
+        def fake_run(cmd, **kw):
+            ran.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        tools = {"sudo"}
+        with mock.patch.object(rcd_mounts.subprocess, "run", fake_run), \
+                mock.patch.object(rcd_mounts.shutil, "which",
+                                  lambda t: f"/usr/local/bin/{t}" if t in tools else None), \
+                mock.patch.object(rcd_mounts.os, "geteuid", lambda: 1000):
+            ms.elevate = "sudo"
+            ms.stop("/var/mnt/aivm")
+            self.assertEqual(ran[-1][:2], ["sudo", "service"])
+            self.assertEqual(ran[-1][-1], "onestop")
+            ms.elevate = "pkexec"               # not installed: falls back to sudo
+            ms.start("/var/mnt/aivm")
+            self.assertEqual(ran[-1][0], "sudo")
+            self.assertEqual(ran[-1][-1], "onestart")
+            tools.clear()
+            with self.assertRaises(RuntimeError):
+                ms.start("/var/mnt/aivm")
+
     def test_platform_override_needs_test_root(self):
         with mock.patch.dict(os.environ, {"SADDLEUP_PLATFORM": "freebsd"}):
             os.environ.pop("SADDLEUP_ROOT", None)
