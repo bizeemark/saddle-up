@@ -45,7 +45,7 @@ Notes from these tests:
 - SFTP mounts log `Discarding closed SSH connection ... i/o timeout` about a minute
   after last use: rclone closing idle connections. Harmless.
 
-**FreeBSD step 2 (built 2026-12-22 on the dev VM, not yet run on real FreeBSD):**
+**FreeBSD step 2 (built 2026-12-22 on the dev VM, confirmed on real FreeBSD since, see below):**
 `saddleup/rcd_mounts.py`, picked by `mountsys.current()` when `sys.platform` is FreeBSD.
 - One always-on rc.d service per mount, `/usr/local/etc/rc.d/saddleup_<folder>_<hash>`,
   running `rclone mount` under `daemon(8)` (`-R 30` restarts it 30 s after it exits).
@@ -78,18 +78,32 @@ added by hand; add-mount with the remote folder given skips browsing).
 Then confirmed there: `list` shows Mounted, logs work (empty when all is well), and
 after two fixes (sudo instead of pkexec in saddle-up-cli; `daemon -f` so `service start`
 returns at once) unmount / mount now are quick: Off (stopped), then Connecting…, then
-mounted. After a reboot (FreeBSD 15.2) the mount came back by itself. Still to check:
-the window (PySide6, polkit), browsing fallback idea, NFS via mount_nfs (not built).
+mounted. After a reboot (FreeBSD 15.2) the mount came back by itself.
 
-Unverified on real FreeBSD (needs a VM): that rc.subr's pid check matches `daemon:` with
-`procname=daemon`; `rclone mount` with `--allow-other --uid --gid --umask` on fusefs;
-that SIGTERM from daemon makes rclone unmount cleanly.
+**The window on FreeBSD (2026-12-23, FreeBSD 15.2 VM on Proxmox, Plasma 6.7.5 on X11):**
+install.sh without --cli-only worked. Confirmed: the window opens with Plasma's theme and
+the icons; connections, storage line and Mounted status show; Unmount and Mount now work
+with the desktop's password prompt (pkexec + polkit); a Google Drive connection mounts
+and a PDF opens from it; after a reboot all the mounts came back by themselves.
+
+Setting up Plasma in that VM (UEFI, Proxmox Display = Default/Standard VGA):
+- Packages: `xorg xf86-video-scfb sddm plasma6-plasma plasma6-kwin-x11 konsole`; user in
+  the `video` group; `dbus_enable` and `sddm_enable` set to YES; pick Plasma (X11).
+- No login screen at first: Xorg tried modesetting before scfb and quit with "Cannot run
+  in framebuffer mode. Please specify busIDs". Fixed by
+  `/usr/local/etc/X11/xorg.conf.d/driver-scfb.conf`, a `Section "Device"` with an
+  `Identifier` and `Driver "scfb"`. A GNOME VM will probably need it too.
+- Plasma 6.8 (already in the `latest` packages) has no X11 session, and
+  `plasma6-kwin-x11` is due for removal after 2026-12-31, so don't `pkg upgrade` this VM.
+
+Not checked on FreeBSD yet: GNOME, NFS via mount_nfs (not built), scheduled backups
+(cron), a busy mount on Apply, and removing a mount or connection in the window. Open
+idea: a browsing fallback for computers without the user's own SSH login.
 
 Next:
 
-1. FreeBSD step 3: a FreeBSD VM to try step 2 for real, then installing there
-   (install.sh or a port/pkg: Python + PySide6 from pkg, polkit for pkexec, the app's
-   askpass), and NFS through `mount_nfs` if wanted.
+1. FreeBSD step 3: the same window tests on GNOME, in a separate VM (`gnome-lite`, GDM);
+   then a port/pkg, and NFS through `mount_nfs`, if wanted.
 2. Try the scheduled backups for real: checklist 31 confirmed on the desktop
    (2026-12-22: weekly, keep 3, no secrets, folder on an NFS share through a symlinked
    path with a space; Back up now wrote the file and Last backup showed it; the timer's
