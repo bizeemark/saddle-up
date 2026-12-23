@@ -149,8 +149,9 @@ nobody, and the fchown was refused and ignored), so restore failed with Permissi
 denied. The helper now reads the secrets as root but writes and prunes the file in a
 forked child that drops to the owner (`helper.as_user`: setgroups, setgid, setuid).
 Restore explains an unreadable file (`bk.read_file`). The drop is unit-tested with
-mocked calls only (no root in the sandbox); to check on Fedora: Back up now into the
-NFS folder gives a file owned by you, and it restores. The old nobody-owned file needs
+mocked calls only (no root in the sandbox). Confirmed on retromod (2026-12-23,
+1.0.0-56): Back up now into the NFS folder gave a file owned by the user, and restoring
+it with the passcode worked. The old nobody-owned file needs
 a chown on the NFS server, or deleting.
 
 **Passcode-locked secrets in backups (built 2026-12-23):** `saddleup/vault.py`
