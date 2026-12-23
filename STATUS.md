@@ -122,12 +122,12 @@ user reports everything tried so far works.
   portal; confirmed on the GNOME VM, switching both ways too.
 
 Also confirmed on the GNOME VM: Browse… (file picker), adding and removing mounts in the
-window (the connection's other mount stays up), and the storage line, which can take a
-while to appear.
+window (the connection's other mount stays up), a busy mount on Apply, More → Backups…
+with Back up now, and the storage line, which can take a while to appear.
 
-Not checked on FreeBSD yet: the app's own SSH password window on GNOME, removing a whole
-connection in the window, a busy mount on Apply, scheduled backups (cron), and NFS via
-mount_nfs (not built). Open
+Not checked on FreeBSD yet: a backup started by cron at its scheduled time, restoring
+one, the app's own SSH password window on GNOME, removing a whole connection in the
+window, and NFS via mount_nfs (not built). Open
 idea: a browsing fallback for computers without the user's own SSH login.
 
 Next:
