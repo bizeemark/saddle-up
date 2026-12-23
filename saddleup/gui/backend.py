@@ -15,6 +15,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -356,9 +357,8 @@ class Backend:
             return None             # shares may sit on different pools: no one answer
         if conn.is_ssh:
             path = conn.mounts[0].remote if conn.mounts else "."
-            quoted = "'" + path.replace("'", "'\\''") + "'"
-            out = self._ssh(conn, f"df -Pk -- {quoted} | tail -n 1", interactive=False,
-                            timeout=20)
+            out = self._ssh_script(conn, f"df -Pk -- {shlex.quote(path)} | tail -n 1\n",
+                                   interactive=False, timeout=20)
             fields = out.stdout.split()
             if out.returncode != 0 or len(fields) < 4 or not fields[1].isdigit():
                 return None
@@ -812,6 +812,12 @@ class Backend:
         except subprocess.TimeoutExpired as e:
             raise BackendError(f"{conn.host} didn't answer in time.") from e
 
+    def _ssh_script(self, conn: Connection, script: str, **kw) -> subprocess.CompletedProcess:
+        """Runs a POSIX sh script on the remote. It's sent to sh's input, because the
+        user's login shell there may not be sh-like: zsh (TrueNAS) stops when a pattern
+        like .* matches nothing, and csh and fish have a syntax of their own."""
+        return self._ssh(conn, "sh", input_text=script, **kw)
+
     def _login_error(self, conn: Connection, what: str, stderr: str, use: str) -> str:
         """The message for a failed ssh as the user. When the remote refused the login, it
         says which of the two keys that was, since the connection's own key can be fine.
@@ -850,12 +856,12 @@ class Backend:
                         "kept even though it can't be listed."))
         return text
 
-    # Edits ~/.ssh/authorized_keys on the remote. The key line comes on stdin. Lines holding
+    # Edits ~/.ssh/authorized_keys on the remote. The key line is filled in quoted. Lines holding
     # the same key, and older keys this app made for the same connection on this computer
     # ("restrict ... rclone-<name>@<host>" with the same comment), are dropped; in "add"
     # mode the key line is then appended. The file is rewritten in place (cat >) so its
     # owner, mode and SELinux label stay. Prints the number of dropped lines.
-    AUTH_KEYS_SCRIPT = r"""umask 077; mode=%s; f="$HOME/.ssh/authorized_keys"; read -r L
+    AUTH_KEYS_SCRIPT = r"""umask 077; mode=%s; f="$HOME/.ssh/authorized_keys"; L=%s
 if [ ! -f "$f" ]; then [ "$mode" = add ] || { echo 0; exit 0; }; mkdir -p "$HOME/.ssh"; : > "$f"; fi
 t="$f.saddle-up-$$"
 L="$L" awk -v out="$t" 'BEGIN { n = split(ENVIRON["L"], k, " ")
@@ -872,8 +878,8 @@ cat "$t" > "$f" && rm -f "$t"
 """
 
     def _auth_keys(self, conn: Connection, publine: str, mode: str, what: str) -> int:
-        out = self._ssh(conn, self.AUTH_KEYS_SCRIPT % mode, input_text=publine + "\n",
-                        timeout=180)
+        out = self._ssh_script(conn, self.AUTH_KEYS_SCRIPT % (mode, shlex.quote(publine.strip())),
+                               timeout=180)
         if out.returncode != 0:
             raise BackendError(self._login_error(
                 conn, f"Couldn't {what} the key on the remote",
@@ -913,10 +919,10 @@ cat "$t" > "$f" && rm -f "$t"
             return self._nfs_list(conn, path)
         if not conn.is_ssh:
             return self._drive_list(conn, path)
-        quoted = "'" + path.replace("'", "'\\''") + "'"
-        script = (f"cd -- {quoted} || exit 3; for d in * .*; do "
-                  'case "$d" in .|..) continue;; esac; [ -d "$d" ] && printf "%s\\n" "$d"; done; exit 0')
-        out = self._ssh(conn, script)
+        script = (f"cd -- {shlex.quote(path)} || exit 3\nfor d in * .*; do "
+                  'case "$d" in .|..) continue;; esac; [ -d "$d" ] && printf "%s\\n" "$d"; done\n'
+                  "exit 0\n")
+        out = self._ssh_script(conn, script)
         if out.returncode == 3:
             raise BackendError(f"{path} doesn't exist or can't be opened.")
         if out.returncode != 0:

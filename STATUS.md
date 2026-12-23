@@ -108,7 +108,12 @@ user reports everything tried so far works.
   FreeBSD's `adwaita-icon-theme` always installs `adwaita-icon-theme-legacy`, and
   `theme_icon()` took any full-colour match first. Now, on GNOME only, it tries the
   symbolic versions first, and dialog buttons (OK, Cancel) have no icons, like GNOME's own
-  (`use_desktop_style`). Tested offscreen; not yet seen on the GNOME VM.
+  (`use_desktop_style`). Confirmed on the GNOME VM.
+- Found: browsing a TrueNAS folder failed with `zsh:1: no matches found: .*`. The remote
+  scripts ran in the user's login shell, and zsh stops when a pattern matches nothing.
+  Listing folders, storage used and editing `authorized_keys` now send their script to
+  `sh` on the remote (`_ssh_script`), so zsh, csh and fish logins work too. Tested with
+  those shells through a stand-in ssh; not yet retried on the TrueNAS.
 
 Not checked on FreeBSD yet: on GNOME, the app's own SSH password window, the file picker
 and dark mode (not reported separately); on both, NFS via mount_nfs (not built), scheduled backups
@@ -117,7 +122,7 @@ idea: a browsing fallback for computers without the user's own SSH login.
 
 Next:
 
-1. FreeBSD: the unchecked items above, and a look at the new GNOME icons; then a port/pkg, and NFS
+1. FreeBSD: the unchecked items above; then a port/pkg, and NFS
    through `mount_nfs`, if wanted.
 2. Try the scheduled backups for real: checklist 31 confirmed on the desktop
    (2026-12-22: weekly, keep 3, no secrets, folder on an NFS share through a symlinked

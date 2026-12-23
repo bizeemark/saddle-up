@@ -9,6 +9,7 @@ ssh-keygen and systemd-escape are the real ones.
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -389,9 +390,39 @@ class BackendTests(HelperTestCase):
         with self.assertRaises(self.BackendError):
             self.backend.list_dirs(conn, os.path.join(folder, "missing"))
 
-    def _ssh_runs_locally(self):
+    def _ssh_runs_locally(self, shell="sh"):
         with open(os.path.join(self.stubs, "ssh"), "w") as f:
-            f.write('#!/bin/bash\nexec sh -c "${@: -1}"\n')
+            f.write(f'#!/bin/bash\nexec {shell} -c "${{@: -1}}"\n')
+
+    def test_remote_scripts_work_in_any_login_shell(self):
+        """zsh (TrueNAS) fails on a .* that matches nothing; csh and fish aren't sh-like.
+        Shells this computer lacks are skipped; the check below covers them anyway."""
+        folder = os.path.join(self.root, "it's a $HOME folder")
+        os.makedirs(os.path.join(folder, "only visible"))
+        os.environ["HOME"] = home = os.path.join(self.root, "shell-home")
+        os.makedirs(home)
+        conn = c.Connection("nas", "192.168.1.10", 22, "alex", mounts=[c.Mount("/m", folder)])
+        key = "restrict ssh-ed25519 AAAAk rclone-nas@desktop"
+        for shell in ("sh", "bash", "zsh", "tcsh", "csh", "fish", "mksh"):
+            if not shutil.which(shell):
+                continue
+            with self.subTest(shell=shell):
+                self._ssh_runs_locally(shell)
+                self.assertEqual(self.backend.list_dirs(conn, folder), ["only visible"])
+                self.assertEqual(
+                    self.backend.list_dirs(conn, os.path.join(folder, "only visible")), [])
+                with self.assertRaises(self.BackendError):
+                    self.backend.list_dirs(conn, os.path.join(folder, "missing"))
+                self.assertGreater(self.backend.about(conn)["total"], 0)
+                self.assertEqual(self.backend.install_pubkey(conn, key), 0)
+                self.assertEqual(read(os.path.join(home, ".ssh", "authorized_keys")), key + "\n")
+                self.assertEqual(self.backend.remove_pubkey(conn, key), 1)
+
+    def test_login_shell_only_starts_sh(self):
+        with open(os.path.join(self.stubs, "ssh"), "w") as f:
+            f.write('#!/bin/bash\n[ "${@: -1}" = sh ] || exit 9\nexec sh\n')
+        conn = c.Connection("nas", "192.168.1.10", 22, "alex")
+        self.assertEqual(self.backend.list_dirs(conn, self.stubs), [])
 
     def test_authorized_keys_add_replace_remove(self):
         self._ssh_runs_locally()
