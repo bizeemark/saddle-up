@@ -75,7 +75,10 @@ mounted, and the files list. So rclone mount with --allow-other/--uid/--gid/--um
 on fusefs, and the rc.d service starts it. Found: browsing and the automatic key install
 use the user's own SSH login, so on a computer without one they fail (the key had to be
 added by hand; add-mount with the remote folder given skips browsing).
-Still to check there: `list` status, logs, unmount/mount now, mounting after a reboot.
+Then confirmed there: `list` shows Mounted, logs work (empty when all is well), and
+after two fixes (sudo instead of pkexec in saddle-up-cli; `daemon -f` so `service start`
+returns at once) unmount / mount now are quick: Off (stopped), then Connecting…, then
+mounted. Still to check: mounting by itself after a reboot; the window (PySide6, polkit).
 
 Unverified on real FreeBSD (needs a VM): that rc.subr's pid check matches `daemon:` with
 `procname=daemon`; `rclone mount` with `--allow-other --uid --gid --umask` on fusefs;
