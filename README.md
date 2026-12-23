@@ -245,8 +245,12 @@ Each mount has an **Unmount when idle** choice (**Edit mount…**): after 10, 20
 90 minutes without use, or never. It mounts again when you open it. New mounts start at
 **Never**; mounts made before this setting keep their 10 minutes until you change them.
 Opening a folder that has to mount first takes a moment, and Dolphin can answer "Loading
-canceled" (refresh, and it's there), so pick Never for folders you use a lot. The first
-opening after a restart still has to mount. With Never, programs that look in the folder
+canceled" (refresh, and it's there), so pick Never for folders you use a lot.
+
+Mounts set to Never are also mounted at startup, in the background, once the network is up
+and the remote answers, and again after a reconnect; startup doesn't wait for them. If the
+remote is off, the folder mounts when you open it, as before. **Unmount** on one of them
+lasts until the next reconnect, restart, or until something opens the folder. With Never, programs that look in the folder
 can pause for up to half a minute when the remote is offline. NFS mounts, and all mounts on
 Atomic Fedora and FreeBSD, always stay mounted, so they don't have the setting. In a
 terminal: `saddle-up-cli edit-mount /var/mnt/projects --idle never`.

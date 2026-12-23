@@ -19,7 +19,9 @@ A mount system for another platform provides the same methods:
                                returns why the folder is still there ("" when gone)
     reload()                   make the service manager read the changed config
     activate(kind, mode, [(mount, (start, stop))]) -> list of folders still busy
-    set_network_hook(name, host, port, dirs, starts, stops, kind)
+    set_network_hook(name, host, port, dirs, starts, stops, kind, eager)
+                               eager: folders to mount as soon as the server answers
+    mount_soon(dirs)           mount these now, in the background
     clear_network_hook(name)   and clear_named_hook(file) for older installers' hooks
     reload_network_hooks()
     finish()                   tidy up after a batch of changes

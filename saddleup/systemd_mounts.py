@@ -98,7 +98,9 @@ WantedBy=multi-user.target
 
 def dispatcher_text(name: str, host: str, port: int, dirs: list[str],
                     start_units: list[str], stop_units: list[str],
-                    fstypes: str = "fuse.rclone") -> str:
+                    fstypes: str = "fuse.rclone", mount_units: list[str] = ()) -> str:
+    """mount_units: mounts to make at startup and after a reconnect (the ones that stay
+    mounted), rather than when their folder is opened."""
     def arr(items: list[str]) -> str:
         return "(" + " ".join(shlex.quote(i) for i in items) + ")"
 
@@ -110,7 +112,7 @@ DIRS={arr(dirs)}
 START_UNITS={arr(start_units)}
 STOP_UNITS={arr(stop_units)}
 FSTYPES={shlex.quote(fstypes)}
-""" + r"""
+""" + (f"MOUNT_UNITS={arr(mount_units)}\n" if mount_units else "") + r"""
 case "$2" in
     up|down|pre-down|vpn-up|vpn-down|connectivity-change|dhcp4-change|dhcp6-change) ;;
     *) exit 0 ;;
@@ -118,7 +120,12 @@ esac
 
 if timeout 3 bash -c "</dev/tcp/$HOST/$PORT" 2>/dev/null; then
     systemctl start --no-block "${START_UNITS[@]}"
-else
+""" + (r"""    # These stay mounted, so mount them now, not when they're opened. Not on every address
+    # renewal: that would bring back one the user has unmounted
+    case "$2" in
+        up|vpn-up|connectivity-change) systemctl start --no-block "${MOUNT_UNITS[@]}" ;;
+    esac
+""" if mount_units else "") + r"""else
     timeout 20 systemctl stop "${STOP_UNITS[@]}" || true
     for d in "${DIRS[@]}"; do
         # Lazy (and for NFS forced): a hard NFS mount to a server that's gone would
@@ -219,11 +226,19 @@ class SystemdMounts:
         return busy
 
     def set_network_hook(self, name: str, host: str, port: int, dirs: list[str],
-                         starts: list[str], stops: list[str], kind: str) -> None:
+                         starts: list[str], stops: list[str], kind: str,
+                         eager: list[str] = ()) -> None:
+        """eager: folders to mount as soon as the server answers (startup, reconnect)."""
         os.makedirs(self.paths.dispatch_dir, exist_ok=True)
         write_file(self.paths.dispatcher(name),
                    dispatcher_text(name, host, port, dirs, starts, stops,
-                                   "nfs,nfs4" if kind == "nfs" else "fuse.rclone"), 0o755)
+                                   "nfs,nfs4" if kind == "nfs" else "fuse.rclone",
+                                   [c.mount_unit(d) for d in eager]), 0o755)
+
+    def mount_soon(self, dirs: list[str]) -> None:
+        """Mount these in the background, without waiting for someone to open them."""
+        if dirs:
+            systemctl("start", "--no-block", *(c.mount_unit(d) for d in dirs))
 
     def clear_network_hook(self, name: str) -> None:
         remove_file(self.paths.dispatcher(name))

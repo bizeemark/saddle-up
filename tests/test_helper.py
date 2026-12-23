@@ -9,6 +9,7 @@ ssh-keygen and systemd-escape are the real ones.
 
 import json
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -163,6 +164,7 @@ class ApplyAutomountTests(HelperTestCase):
         self.assertTrue(res["key_ok"])
         self.assertTrue(res["readable"])
 
+        self.assertNotIn("MOUNT_UNITS", read(self.paths.dispatcher("laptop")))
         with open(self.paths.mounts_file("laptop")) as f:
             self.assertEqual(f.read(),
                              f"{self.home}\t/home/alex\tno\t10s\t2G\n"
@@ -206,6 +208,42 @@ class ApplyAutomountTests(HelperTestCase):
         for m in d["mounts"]:
             del m["idle"]
         self.assertEqual([m.idle for m in c.Connection.from_dict(d).mounts], [10, 10, 10])
+
+    def test_never_idle_mounts_at_startup(self):
+        """The network script mounts them once the server answers; others wait to be
+        opened. An address renewal doesn't bring back one that was unmounted."""
+        import socket
+        never, timed = os.path.join(self.mnt, "never"), os.path.join(self.mnt, "timed")
+        self.assertTrue(self.apply([{"dir": never, "remote": "/a", "idle": 0},
+                                    {"dir": timed, "remote": "/b", "idle": 30}])["ok"])
+        mount = c.mount_unit(never)
+        self.assertIn(f"systemctl start --no-block {mount}\n", self.calls())   # after Apply
+        self.assertNotIn(f"--no-block {c.mount_unit(timed)}", self.calls())
+        text = read(self.paths.dispatcher("laptop"))
+        self.assertIn(f"MOUNT_UNITS=({shlex.quote(mount)})\n", text)
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+            script = os.path.join(self.root, "hook")
+            with open(script, "w") as f:
+                f.write(text.replace("HOST=192.168.1.20\nPORT=22\n",
+                                     f"HOST=127.0.0.1\nPORT={port}\n"))
+
+            def calls_for(event):
+                before = len(self.calls())
+                out = subprocess.run(["bash", script, "eth0", event], env=self.env,
+                                     capture_output=True, text=True)
+                self.assertEqual((out.returncode, out.stderr), (0, ""))
+                return self.calls()[before:]
+
+            autos = " ".join(c.automount_unit(d) for d in (never, timed))
+            for event in ("up", "vpn-up", "connectivity-change"):
+                self.assertEqual(calls_for(event), f"systemctl start --no-block {autos}\n"
+                                                   f"systemctl start --no-block {mount}\n")
+            self.assertEqual(calls_for("dhcp4-change"), f"systemctl start --no-block {autos}\n")
+            self.assertEqual(calls_for("hostname"), "")
+        # The server's gone: nothing is mounted
+        self.assertNotIn("systemctl start", calls_for("up"))
 
     def test_idle_refuses_other_values(self):
         for bad in (45, -10, "10min", "", None, "0\nX=1"):

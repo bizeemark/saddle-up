@@ -172,8 +172,12 @@ class RcdMounts:
         return busy
 
     def set_network_hook(self, name: str, host: str, port: int, dirs: list[str],
-                         starts: list[str], stops: list[str], kind: str) -> None:
+                         starts: list[str], stops: list[str], kind: str,
+                         eager: list[str] = ()) -> None:
         """None: daemon(8) restarts rclone and rclone reconnects by itself."""
+
+    def mount_soon(self, dirs: list[str]) -> None:
+        """Nothing to do: every mount is an always-on service here."""
 
     def clear_network_hook(self, name: str) -> None:
         pass

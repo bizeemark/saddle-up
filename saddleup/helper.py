@@ -495,9 +495,12 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
     ms.reload()
     busy = ms.activate(kind, mode, list(zip(wanted, zip(start_units, stop_units))))
 
+    # Mounts that never unmount when idle are made at startup too, not when first opened
+    eager = [m.dir for m in wanted if m.idle == 0] \
+        if mode == "automount" and kind != "nfs" else []
     if wanted:
         ms.set_network_hook(name, host, port, [m.dir for m in wanted], start_units,
-                            stop_units, kind)
+                            stop_units, kind, eager)
     else:
         ms.clear_network_hook(name)
     ms.reload_network_hooks()
@@ -507,6 +510,8 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
               "removed": removed, "busy": busy, "kind": kind,
               "key_ok": connection_works(paths, name), "readable": None,
               **removal_report(left, parents_removed, clean)}
+    if eager and result["key_ok"]:
+        ms.mount_soon(eager)
     if wanted and result["key_ok"] and kind == "nfs":
         result["readable"] = nfs_listable(wanted[0].dir)
     elif wanted and result["key_ok"]:

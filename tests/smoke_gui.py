@@ -308,6 +308,12 @@ def main():
     wait(qapp)
     assert adlg.idle.currentData() == 0 and adlg.idle.currentText() == "Never"
     adlg.close()
+    idles = lambda *v: win.idle_text(Connection("t")) if win.desired.update(
+        t=[Mount("/m", "/r", idle=i) for i in v]) is None else ""
+    assert idles(0, 0) == "mounts at startup and stays mounted"
+    assert idles(20) == "mounts when opened, unmounts after 20 idle minutes"
+    assert idles(20, 0) == "mounts at startup or when opened"
+    win.desired.pop("t")
     assert win.btn_clone.text() == "Clone mount…"
 
     # Import: prefilled dialog for an exported SSH connection

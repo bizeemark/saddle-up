@@ -914,7 +914,8 @@ class AddMountDialog(QDialog):
         for minutes in c.IDLE_CHOICES:
             self.idle.addItem(c.idle_label(minutes), minutes)
         self.idle.setToolTip("A mount nobody uses for this long is unmounted, and mounts "
-                             "again when it's opened. Never: opening it is always quick.")
+                             "again when it's opened. Never: it's mounted at startup too, so "
+                             "opening it is always quick.")
         # Only mounts made on demand by rclone: NFS and always-on ones stay mounted
         self.has_idle = backend.mode() == "automount" and not conn.is_nfs
         if existing:
@@ -1757,7 +1758,7 @@ class MainWindow(QMainWindow):
             return
         mode = ("always on: mounted at startup, reconnects by itself"
                 if self.backend.mode() == "service"
-                else "mounts when opened" + self.idle_text(conn))
+                else self.idle_text(conn))
         if conn.is_nfs:
             mode = (f"mounted by Linux when opened, stays mounted while {conn.host} can be "
                     "reached; options "
@@ -1779,12 +1780,14 @@ class MainWindow(QMainWindow):
         self.load_usage(conn)
 
     def idle_text(self, conn: Connection) -> str:
-        """What the header says about idle mounts, when they're all set the same."""
+        """What the header says about when mounts are made and unmounted."""
         idles = {m.idle for m in self.desired.get(conn.name, [])}
-        if len(idles) != 1:
-            return ""                   # differs per mount: the Options column says it
-        minutes = idles.pop()
-        return f", unmounts after {minutes} idle minutes" if minutes else ", stays mounted"
+        if len(idles) > 1:              # differs per mount: the Options column says it
+            return ("mounts at startup or when opened" if 0 in idles
+                    else "mounts when opened, unmounts when idle")
+        minutes = idles.pop() if idles else c.IDLE_NEW
+        return (f"mounts when opened, unmounts after {minutes} idle minutes" if minutes
+                else "mounts at startup and stays mounted")
 
     # ---------------------------------------------------------- storage use
     def usage_text(self, conn: Connection) -> str:

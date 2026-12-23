@@ -919,9 +919,9 @@ FORM_HELP = {
         ("Unmount when idle", "How long a mount may go unused before it's unmounted; it "
          "mounts again when you open it. Opening one that has to mount first takes a moment, "
          "and Dolphin can say \"Loading canceled\" (refresh, and it's there). Never avoids "
-         "that and costs little, but if the remote goes offline, programs that look in the "
-         "folder can pause for up to half a minute. Restarting this computer unmounts it "
-         "either way."),
+         "that: it's mounted in the background at startup and after a reconnect, once the "
+         "remote answers, and stays mounted. It costs little, but if the remote goes "
+         "offline, programs that look in the folder can pause for up to half a minute."),
         ("New remote files show up within", "How long the folder list is remembered. "
          "Shorter shows files added elsewhere sooner but asks the remote more often. "
          "(Not for NFS, which asks the server itself.)"),

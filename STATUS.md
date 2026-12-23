@@ -136,10 +136,12 @@ canceled" on a mounted folder until refreshed. The journal showed its opening th
 set off the automount, which was ready a second later, so it probably gives up while the
 folder mounts (not proven). Each mount now has a choice of 10, 20, 30, 60, 90 minutes or
 never (`Mount.idle`, eighth column in `.mounts`, `TimeoutIdleSec`); new mounts get never,
-existing ones keep 10. The golden files gained only `"idle": 10` in the answers. Tested in
-the sandbox and offscreen; not yet on a real Fedora, nor whether it cures Dolphin. The
-first opening after a boot or reconnect still mounts; mounting at startup would cover that
-(not built).
+existing ones keep 10. Never also mounts at startup and after a reconnect: the
+NetworkManager script starts those `.mount` units once the server answers (`MOUNT_UNITS`;
+on up, vpn-up and connectivity-change, not on address renewals), and Apply does it too.
+The golden files gained only `"idle": 10` in the answers. Tested in
+the sandbox and offscreen; not yet on a real Fedora, nor whether it cures Dolphin. To
+check on Fedora: after a reboot, Never mounts show Mounted before anything opens them.
 
 Next:
 
