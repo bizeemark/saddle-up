@@ -9,7 +9,8 @@ input, and prints one JSON object on stdout: {"ok": true, ...} or {"ok": false, 
     saddle-up-helper prepare-remote       < {"name","kind","values":{...},"token"?}
                                             (SMB, WebDAV, OneDrive, Dropbox, S3, B2)
     saddle-up-helper apply                < {"name","mounts":[{"dir","remote","read_only",
-                                                               "refresh","cache","idle"?}]}
+                                                               "refresh","cache","idle"?,
+                                                               "disabled"?,"server_disabled"?}]}
     saddle-up-helper test NAME
     saddle-up-helper adopt-legacy         (move the NAS installer's mounts in)
     saddle-up-helper remove-connection NAME  < {"clean_parents"?,"keep"?:{dir: why}}
@@ -39,7 +40,7 @@ from . import backup as bk
 from . import common as c
 from . import mountsys
 from .common import Mount, Paths, ValidationError
-from .sysutil import is_mounted, remove_file, run, write_file
+from .sysutil import is_mounted, remove_file, remove_mount_folder, run, write_file
 
 KEY_TYPES = {
     "ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
@@ -146,6 +147,17 @@ def rclone_flags(user: pwd.struct_passwd, paths: Paths, name: str, m: Mount,
 
 
 # ---------------------------------------------------------------- commands
+
+def remove_mount(ms, m: Mount) -> str:
+    """Take a mount off the system, folder included. Returns why the folder is still there
+    ("" when it's gone). A disabled mount has only its folder, unless something else uses
+    that by now."""
+    if m.active:
+        return ms.remove(m.dir)
+    if ms.in_use(m.dir) or is_mounted(m.dir):
+        return ""
+    return remove_mount_folder(m.dir)
+
 
 def crypt_sections(paths: Paths, name: str) -> dict[str, dict[str, str]]:
     """This connection's crypt remotes ([<name>--xxxxxxxx]) in its conf."""
@@ -392,7 +404,9 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
                   cache=c.validate_cache(raw.get("cache") or c.CACHE_MAX),
                   crypt=c.validate_crypt(raw.get("crypt") or ""),
                   hide_crypt=bool(raw.get("hide_crypt", False)),
-                  idle=c.validate_idle(raw.get("idle", c.IDLE_OLD)))
+                  idle=c.validate_idle(raw.get("idle", c.IDLE_OLD)),
+                  disabled=bool(raw.get("disabled", False)),
+                  server_disabled=bool(raw.get("server_disabled", False)))
         if m.crypt and kind == "sftp":
             raise ValidationError("Encrypted folders work on cloud and network storage "
                                   "connections, not SSH ones.")
@@ -407,7 +421,10 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
         wanted.append(m)
 
     old, _ = c.read_mounts(paths, name)
-    old_dirs = {m.dir for m in old}
+    # Only these have anything on the system: a disabled mount is just a line in the list,
+    # and its folder may have gone to something else since
+    old_dirs = {m.dir for m in old if m.active}
+    active = [m for m in wanted if m.active]
 
     # Encrypted mounts: one crypt remote each, in the connection's (root-only) conf. A
     # new password and salt are obscured; none given keeps the saved ones.
@@ -438,7 +455,7 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
             crypt_text += "\n" + c.crypt_conf_text(section, name, m.remote, m.crypt,
                                                    password, salt)
     # A folder new to this connection must not belong to anything else
-    for m in wanted:
+    for m in active:
         if m.dir in old_dirs or m.dir in adopt_dirs:
             continue
         taken = ms.in_use(m.dir)
@@ -450,11 +467,18 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
     removed, left = [], []
     for m in old:
         if m.dir not in seen:
-            why = ms.remove(m.dir)
+            why = remove_mount(ms, m)
             if why:
                 left.append({"dir": m.dir, "why": why})
             remove_file(exclude_file(paths, name, m))
             removed.append(m.dir)
+    for m in wanted:
+        if not m.active and m.dir in old_dirs:      # disabled now
+            why = ms.remove(m.dir)
+            if why and why != "it isn't empty":
+                left.append({"dir": m.dir, "why": why})
+            os.makedirs(m.dir, exist_ok=True)       # stays, empty
+            remove_file(exclude_file(paths, name, m))
     clean_asked = data.get("clean_parents")
     clean = isinstance(clean_asked, list) and bool(clean_asked)
     parents_removed = []
@@ -465,7 +489,7 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
 
     rclone_bin = shutil.which("rclone") or "/usr/bin/rclone"
     start_units, stop_units = [], []
-    for m in wanted:
+    for m in active:
         hidden = c.hidden_paths(m, wanted)
         efile = exclude_file(paths, name, m)
         if hidden:
@@ -490,16 +514,18 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
     write_file(paths.mounts_file(name), "".join(
         f"{m.dir}\t{m.remote}\t{'yes' if m.read_only else 'no'}\t{m.refresh}\t{m.cache}"
         + (f"\t{m.crypt}\t{'hide' if m.hide_crypt else ''}"
-           + (f"\t{m.idle}" if m.idle != c.IDLE_OLD else "")).rstrip("\t") + "\n"
+           + (f"\t{m.idle if m.idle != c.IDLE_OLD else ''}")
+           + "\t" + "+".join(["mount"] * m.disabled + ["server"] * m.server_disabled)
+           ).rstrip("\t") + "\n"
         for m in wanted), 0o644)
     ms.reload()
-    busy = ms.activate(kind, mode, list(zip(wanted, zip(start_units, stop_units))))
+    busy = ms.activate(kind, mode, list(zip(active, zip(start_units, stop_units))))
 
     # Mounts that never unmount when idle are made at startup too, not when first opened
-    eager = [m.dir for m in wanted if m.idle == 0] \
+    eager = [m.dir for m in active if m.idle == 0] \
         if mode == "automount" and kind != "nfs" else []
-    if wanted:
-        ms.set_network_hook(name, host, port, [m.dir for m in wanted], start_units,
+    if active:
+        ms.set_network_hook(name, host, port, [m.dir for m in active], start_units,
                             stop_units, kind, eager)
     else:
         ms.clear_network_hook(name)
@@ -508,15 +534,17 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
 
     result = {"name": name, "mode": mode, "mounts": [m.to_dict() for m in wanted],
               "removed": removed, "busy": busy, "kind": kind,
-              "key_ok": connection_works(paths, name), "readable": None,
+              # All disabled: the server may well be off, so it isn't asked (None)
+              "key_ok": connection_works(paths, name) if active or not wanted else None,
+              "readable": None,
               **removal_report(left, parents_removed, clean)}
     if eager and result["key_ok"]:
         ms.mount_soon(eager)
-    if wanted and result["key_ok"] and kind == "nfs":
-        result["readable"] = nfs_listable(wanted[0].dir)
-    elif wanted and result["key_ok"]:
+    if active and result["key_ok"] and kind == "nfs":
+        result["readable"] = nfs_listable(active[0].dir)
+    elif active and result["key_ok"]:
         out = run([rclone_bin, "--config", paths.conf(name), "lsf", "--max-depth", "1",
-                   f"{name}:{wanted[0].remote}"], timeout=30)
+                   f"{name}:{active[0].remote}"], timeout=30)
         result["readable"] = out.returncode == 0
     return result
 
@@ -573,7 +601,7 @@ def cmd_remove_connection(name: str, data: dict | None = None) -> dict:
     ms.clear_network_hook(name)
     left = []
     for m in mounts:
-        why = ms.remove(m.dir)
+        why = remove_mount(ms, m)
         if why:
             left.append({"dir": m.dir, "why": why})
         remove_file(exclude_file(paths, name, m))
@@ -879,7 +907,7 @@ def nfs_test(paths: Paths, name: str) -> dict:
     works = nfs_reachable(conn.host)
     folders = []
     for m in conn.mounts:
-        if not works:
+        if not works or not m.active:
             folders.append({"dir": m.dir, "remote": m.remote, "ok": None})
             continue
         ok = nfs_listable(m.dir) and is_mounted(m.dir)

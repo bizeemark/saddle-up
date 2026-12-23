@@ -81,6 +81,46 @@ class CLITests(CLITestCase):
         code, out = self.run_cli("remove-mount", home)
         self.assertEqual(code, 1)
 
+    def test_disable_and_enable(self):
+        self.backend.prepare("laptop", "192.168.1.20", 22, "alex", [th.HOST_KEY])
+        a, b = os.path.join(self.mnt, "a"), os.path.join(self.mnt, "b")
+        self.run_cli("add-mount", "laptop", "/a", a)
+        self.run_cli("add-mount", "laptop", "/b", b)
+        flags = lambda: [(m.disabled, m.server_disabled) for m in
+                         c.read_connection(self.paths, "laptop").mounts]
+        code, out = self.run_cli("disable", a)
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 mount(s) set up for 'laptop', 1 disabled", out)
+        self.assertIn("already disabled", self.run_cli("disable", a)[1])
+        self.assertIn("[Disabled;", self.run_cli("list")[1])
+        code, out = self.run_cli("mount", a)
+        self.assertEqual(code, 1)
+        self.assertIn(f"enable {a}", out)
+        # Changing a disabled mount leaves it disabled
+        self.assertEqual(self.run_cli("edit-mount", a, "--cache", "5G")[0], 0)
+        self.assertEqual(flags(), [(True, False), (False, False)])
+
+        self.assertEqual(self.run_cli("disable", "laptop")[0], 0)
+        self.assertIn("DISABLED", self.run_cli("list")[1])
+        self.assertIn("enable laptop", self.run_cli("enable", a)[1])
+        # A mount added meanwhile is off with the connection
+        self.run_cli("add-mount", "laptop", "/c", os.path.join(self.mnt, "c"))
+        self.assertEqual(flags(), [(True, True), (False, True), (False, True)])
+
+        # Files saved in the folder meanwhile would be hidden
+        with open(os.path.join(b, "x"), "w") as f:
+            f.write("x")
+        code, out = self.run_cli("enable", "laptop")
+        self.assertEqual(code, 1)
+        self.assertIn(b, out)
+        os.remove(os.path.join(b, "x"))
+        self.assertEqual(self.run_cli("enable", "laptop")[0], 0)
+        self.assertEqual(flags(), [(True, False), (False, False), (False, False)])
+        # By the menu: connection, a, b, c
+        code, out = self.run_cli(answers=["s", "2", "q"])
+        self.assertIn(f"Enable {a}", out)
+        self.assertEqual(flags(), [(False, False)] * 3)
+
     def test_add_smb_by_answering(self):
         # host, port (default), user, domain (default); the password through getpass
         code, out = self.run_cli("add", "smb", answers=["office-pc", "192.168.1.50", "",

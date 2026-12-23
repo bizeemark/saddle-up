@@ -58,6 +58,26 @@ class RcdTestCase(HelperTestCase):
         return os.path.join(self.paths.rc_dir, rcd_mounts.service_name(mount_dir))
 
 
+class DisableTests(RcdTestCase):
+    def test_disable_keeps_encryption(self):
+        """No rc.d script, so nothing at startup; the saved password still works after."""
+        vault = os.path.join(self.mnt, "vault")
+        self.helper("prepare-remote", data={
+            "name": "office-pc", "kind": "smb",
+            "values": {"host": "192.168.1.50", "user": "alex", "pass": "hunter2"}})
+        row = {"dir": vault, "remote": "/vault", "crypt": "standard"}
+        self.assertTrue(self.apply([dict(row, crypt_password="pw", crypt_salt="salt")],
+                                   name="office-pc")["ok"])
+        script, conf = read(self.script(vault)), read(self.paths.conf("office-pc"))
+        res = self.apply([dict(row, disabled=True)], name="office-pc")
+        self.assertTrue(res["ok"], res)
+        self.assertFalse(os.path.exists(self.script(vault)))
+        self.assertEqual(os.listdir(vault), [])
+        self.assertEqual(read(self.paths.conf("office-pc")), conf)
+        self.assertTrue(self.apply([row], name="office-pc")["ok"])
+        self.assertEqual(read(self.script(vault)), script)
+
+
 class GoldenRcd(RcdTestCase):
     maxDiff = None
     normalize_tree = GoldenSystemd.normalize_tree

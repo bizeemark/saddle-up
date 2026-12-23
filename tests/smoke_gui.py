@@ -316,6 +316,29 @@ def main():
     win.desired.pop("t")
     assert win.btn_clone.text() == "Clone mount…"
 
+    # Disable: one mount, then its whole connection; discard puts it back
+    row = [x.name for x in win.connections].index("laptop")
+    win.conn_list.setCurrentRow(row)
+    win.table.selectRow(0)
+    assert win.btn_disable.isEnabled() and win.btn_disable.text() == "Disable"
+    win.btn_disable.click()
+    m = win.desired["laptop"][0]
+    assert m.disabled and not win.saved["laptop"][0].disabled and win.btn_apply.isEnabled()
+    assert win.btn_disable.text() == "Enable" and not win.btn_start.isEnabled()
+    assert "Disabled" in win.table.item(0, 3).text(), win.table.item(0, 3).text()
+    toggle = lambda: next(x for x in win.connection_menu().actions() if "able conn" in x.text())
+    assert toggle().text() == "Disable connection"
+    toggle().trigger()
+    assert not any(x.active for x in win.desired["laptop"])
+    assert "(disabled)" in win.conn_list.item(row).text() and "disabled" in win.header.text()
+    assert not win.btn_disable.isEnabled() and toggle().text() == "Enable connection"
+    wait(qapp, 0.2)
+    shot(win, "disabled.png")
+    toggle().trigger()
+    assert [x.active for x in win.desired["laptop"]] == [False, True]
+    win.discard()
+    assert win.desired == win.saved and "(disabled)" not in win.conn_list.item(row).text()
+
     # Import: prefilled dialog for an exported SSH connection
     data = backend.export_data(backend.connections)
     assert all("pass" not in json.dumps(d) for d in data["connections"])

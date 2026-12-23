@@ -255,6 +255,27 @@ can pause for up to half a minute when the remote is offline. NFS mounts, and al
 Atomic Fedora and FreeBSD, always stay mounted, so they don't have the setting. In a
 terminal: `saddle-up-cli edit-mount /var/mnt/projects --idle never`.
 
+### Disabling a mount or a connection
+
+To stop using something for a while without setting it up again later, disable it:
+
+- **One mount:** select it and press **Disable** (also in its right-click menu).
+- **A whole connection:** right-click it in the list on the left → **Disable connection**.
+
+Then **Apply changes**. Everything is kept: the key, passwords and sign-ins, encryption
+settings and every option. Nothing is mounted, at startup or when the folder is opened,
+until you press **Enable** (or **Enable connection**) and apply again. Mounts you disabled
+one by one stay disabled when their connection is enabled again.
+
+![A disabled connection, before Apply changes](docs/screenshots/disabled.png)
+
+Disabling unmounts even if a file is open there, like removing does, so close things first.
+The local folder stays, empty. Files saved in it meanwhile are on this computer, and
+mounting would hide them, so Saddle Up asks you to move them before it enables the mount.
+
+In a terminal: `saddle-up-cli disable nas` or `saddle-up-cli disable /var/mnt/projects`, and
+`enable` for the reverse. Backups and exports keep what's disabled.
+
 ### Cloning a mount
 
 Select a mount and click **Clone mount…** (or right-click it). The mount dialog opens with
@@ -522,7 +543,7 @@ Files per connection match the terminal installer: `/etc/rclone/<name>.conf`,
 mount folder. Every other type has `<name>.conf` (root-only, holds the password or
 sign-in) and a public `<name>.info` instead of the key and known_hosts files.
 `<name>.mounts` has one line per mount: local folder, remote folder, read-only, refresh,
-cache size, encryption, hide encrypted, idle minutes (tab-separated; the last three only
+cache size, encryption, hide encrypted, idle minutes, disabled (tab-separated; the last four only
 when set).
 
 ## Development

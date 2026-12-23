@@ -9,7 +9,7 @@ that script and this app manage the same connections:
     /etc/rclone/id_ed25519_<name>      the connection's own SSH key (+ .pub)
     /etc/rclone/known_hosts_<name>     the pinned host key
     /etc/rclone/<name>.mounts          one mount per line: dir, remote, ro, refresh, cache,
-                                       encryption, hide, idle minutes (TSV)
+                                       encryption, hide, idle minutes, disabled (TSV)
 
 Other storage types (Google Drive, SMB, WebDAV, OneDrive, Dropbox, S3, Backblaze B2; made
 by this app only) have no key or known_hosts. Their <name>.conf holds a password or
@@ -32,7 +32,7 @@ import posixpath
 import re
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from urllib.parse import urlsplit
 
 LOCAL_BASE = "/var/mnt"
@@ -1003,11 +1003,21 @@ class Mount:
                                     # encrypted mount (rclone exclude rules)
     idle: int = IDLE_OLD            # minutes without use before it's unmounted, 0 = never
                                     # (only where mounts are made on demand)
+    # Switched off but kept, with all its settings: nothing is set up for it on the
+    # system. Two marks, so enabling a connection leaves the ones disabled by themselves
+    disabled: bool = False          # this mount was disabled
+    server_disabled: bool = False   # its whole connection was disabled
+
+    @property
+    def active(self) -> bool:
+        return not (self.disabled or self.server_disabled)
 
     def to_dict(self) -> dict:
         return {"dir": self.dir, "remote": self.remote, "read_only": self.read_only,
                 "refresh": self.refresh, "cache": self.cache, "crypt": self.crypt,
-                "hide_crypt": self.hide_crypt, "idle": self.idle}
+                "hide_crypt": self.hide_crypt, "idle": self.idle,
+                **({"disabled": True} if self.disabled else {}),
+                **({"server_disabled": True} if self.server_disabled else {})}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Mount":
@@ -1016,7 +1026,49 @@ class Mount:
                    refresh=d.get("refresh") or DEFAULT_REFRESH,
                    cache=d.get("cache") or CACHE_MAX, crypt=d.get("crypt") or "",
                    hide_crypt=bool(d.get("hide_crypt", False)),
-                   idle=int(d.get("idle", IDLE_OLD)))
+                   idle=int(d.get("idle", IDLE_OLD)),
+                   disabled=bool(d.get("disabled", False)),
+                   server_disabled=bool(d.get("server_disabled", False)))
+
+
+def connection_disabled(mounts: list[Mount]) -> bool:
+    """Whether a connection was disabled as a whole."""
+    return bool(mounts) and all(m.server_disabled for m in mounts)
+
+
+def set_disabled(mounts: list[Mount], off: bool, mount_dir: str | None = None) -> list[Mount]:
+    """The mounts with one of them, or (mount_dir None) the whole connection, disabled or
+    enabled. New Mount objects, so a saved list isn't changed along."""
+    if mount_dir is None:
+        return [replace(m, server_disabled=off) for m in mounts]
+    return [replace(m, disabled=off) if m.dir == mount_dir else m for m in mounts]
+
+
+def join_connection(new: Mount, mounts: list[Mount]) -> Mount:
+    """A mount added to a connection that's disabled as a whole is off with it."""
+    new.server_disabled = connection_disabled(mounts)
+    return new
+
+
+def files_in_the_way(old: list[Mount], new: list[Mount]) -> list[str]:
+    """Folders of mounts about to be enabled again that got files of their own meanwhile:
+    mounting would hide those."""
+    was_off = {m.dir for m in old if not m.active}
+    found = []
+    for m in new:
+        if m.active and m.dir in was_off:
+            try:
+                if os.listdir(m.dir):
+                    found.append(m.dir)
+            except OSError:
+                pass                    # not there (the usual case), or not ours to read
+    return found
+
+
+def files_in_the_way_text(dirs: list[str]) -> str:
+    return ("Files were saved on this computer while the mount was disabled, in:\n    "
+            + "\n    ".join(dirs) + "\n\nMounting would hide them. Move them somewhere else "
+            "(or delete them), then try again.")
 
 
 @dataclass
@@ -1091,7 +1143,9 @@ class Connection:
                                 cache=validate_cache(m.get("cache") or CACHE_MAX),
                                 crypt=validate_crypt(m.get("crypt") or ""),
                                 hide_crypt=bool(m.get("hide_crypt", False)),
-                                idle=validate_idle(m.get("idle", IDLE_OLD))))
+                                idle=validate_idle(m.get("idle", IDLE_OLD)),
+                                disabled=bool(m.get("disabled", False)),
+                                server_disabled=bool(m.get("server_disabled", False))))
         conn = cls(name=name, kind=kind, mounts=mounts)
         if kind == "sftp":
             conn.host = validate_host(d.get("host"))
@@ -1289,7 +1343,9 @@ def read_mounts(paths: Paths, name: str) -> tuple[list[Mount], bool]:
             idle = validate_idle(parts[7]) if len(parts) > 7 and parts[7] else IDLE_OLD
         except ValidationError:
             idle = IDLE_OLD
+        off = parts[8].split("+") if len(parts) > 8 else []
         mounts.append(Mount(dir=parts[0], remote=parts[1], idle=idle,
+                            disabled="mount" in off, server_disabled="server" in off,
                             read_only=len(parts) > 2 and parts[2] == "yes",
                             refresh=parts[3] if len(parts) > 3 and parts[3] else DEFAULT_REFRESH,
                             cache=cache, crypt=crypt,

@@ -55,7 +55,7 @@ class Cancelled(BackendError):
 
 @dataclass
 class Status:
-    state: str          # mounted | ready | connecting | off | failed | not-applied
+    state: str          # mounted | ready | connecting | off | failed | not-applied | disabled
     text: str
 
 
@@ -66,6 +66,7 @@ STATUS_TEXT = {
     "off": "Off (remote not reachable)",
     "failed": "Failed (see log)",
     "not-applied": "Not applied yet",
+    "disabled": "Disabled",
 }
 
 
@@ -158,6 +159,8 @@ class Backend:
         return shutil.which("rclone") is not None
 
     def status(self, mount: Mount) -> Status:
+        if not mount.active:
+            return _status("disabled")
         state = self.mounts.status(mount.dir)
         text = getattr(self.mounts, "status_text", {}).get(state)
         return Status(state, text) if text else _status(state)
@@ -421,6 +424,8 @@ class Backend:
         or NFSv4 only)."""
         path = "/" + path.strip("/")
         for m in conn.mounts:
+            if not m.active:
+                continue
             base = m.remote.rstrip("/") or "/"
             if path == base or path.startswith(base.rstrip("/") + "/"):
                 if not self._mounted(m.dir) and not self.reachable(conn.host, 2049):
@@ -1012,7 +1017,8 @@ class FakeBackend(Backend):
         return True
 
     def status(self, mount):
-        return _status(self.states.get(mount.dir, "not-applied"))
+        return _status(self.states.get(mount.dir, "not-applied") if mount.active
+                       else "disabled")
 
     def run_helper(self, *args, data=None, timeout=900):
         raise BackendError("Demo mode: nothing is changed.")

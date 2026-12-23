@@ -143,6 +143,16 @@ The golden files gained only `"idle": 10` in the answers. Tested in
 the sandbox and offscreen; not yet on a real Fedora, nor whether it cures Dolphin. To
 check on Fedora: after a reboot, Never mounts show Mounted before anything opens them.
 
+**Disable and enable (built 2026-12-23):** a mount or a whole connection can be switched
+off and kept. `Mount.disabled` and `Mount.server_disabled` (set on all of a connection's
+mounts) are separate, so enabling a connection leaves mounts disabled one by one; ninth
+column in `.mounts` (`mount`, `server` or `mount+server`), left out when unused, so the
+golden files didn't change. Apply takes a disabled mount off the system the way removing
+does, keeps its folder, `.mounts` line and crypt section, and leaves it out of the
+NetworkManager script. With everything disabled the server isn't contacted. Tested in the
+sandbox on all three mount setups and offscreen; not yet on a real system. To check:
+disable, reboot, still off; enable, mounted again without entering anything.
+
 Next:
 
 1. FreeBSD: the unchecked items above; then a port/pkg, and NFS

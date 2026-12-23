@@ -24,7 +24,7 @@ from .gui.backend import Backend, BackendError, Cancelled
 
 TYPE_NAMES = {"ssh": "sftp", **{k: k for k in c.KIND_LABELS if k != "sftp"}}
 STATUS_MARKS = {"mounted": "●", "ready": "○", "connecting": "…", "off": "-", "failed": "✗",
-                "not-applied": "?"}
+                "not-applied": "?", "disabled": "x"}
 
 
 class Quit(Exception):
@@ -187,7 +187,8 @@ class CLI:
             say("No connections yet. Add one with 'saddle-up-cli add'.")
         mode = self.b.mode()
         for conn in conns:
-            say(f"{conn.name}  ({conn.describe()})")
+            say(f"{conn.name}  ({conn.describe()})"
+                + ("  DISABLED" if c.connection_disabled(conn.mounts) else ""))
             if not conn.mounts:
                 say("    (no mounts)")
             for m in conn.mounts:
@@ -208,7 +209,7 @@ class CLI:
             warn(f"{len(group['mounts'])} NFS shares from {host} were set up outside Saddle "
                  "Up: 'saddle-up-cli adopt' moves them in.")
         if conns:
-            say("\n● mounted  ○ mounts when opened  - off  ✗ failed  ? not applied"
+            say("\n● mounted  ○ mounts when opened  - off  ✗ failed  x disabled  ? not applied"
                 + ("  (always-on services)" if mode == "service" else ""))
 
     # ---------------------------------------------------------- connections
@@ -472,6 +473,10 @@ class CLI:
     # ---------------------------------------------------------- mounts
     def apply(self, name: str, mounts: list[Mount], doing: str = "Applying",
               secrets: dict | None = None, clean_dirs: list[str] | None = None) -> None:
+        old = next((x.mounts for x in self.connections() if x.name == name), [])
+        blocked = c.files_in_the_way(old, mounts)
+        if blocked:
+            raise BackendError(c.files_in_the_way_text(blocked))
         say(f"{doing} (sudo)…")
         result = self.b.apply(name, mounts, secrets, clean_dirs)
         self.report_left(result)
@@ -486,7 +491,9 @@ class CLI:
             warn("rclone couldn't read the first remote folder. Check that it exists.")
         for d in result.get("busy") or []:
             warn(f"{d} is in use, so it keeps its old settings until it's unmounted.")
-        ok(f"{len(mounts)} mount(s) set up for '{name}'")
+        off = sum(not m.active for m in mounts)
+        ok(f"{len(mounts) - off} mount(s) set up for '{name}'"
+           + (f", {off} disabled" if off else ""))
 
     def browse(self, conn: Connection, start: str | None = None) -> str | None:
         """Pick a remote folder interactively. None if cancelled."""
@@ -620,6 +627,7 @@ class CLI:
         replaced = any(m.dir == local for m in conn.mounts)
         if replaced and interactive and not yes_no(f"{local} already has a mount. Replace it?"):
             return
+        c.join_connection(new, conn.mounts)
         mounts = [m for m in conn.mounts if m.dir != local] + [new]
         self.apply(conn.name, mounts, secrets={local: secret} if secret else None)
 
@@ -652,6 +660,7 @@ class CLI:
         new_local = check_local(new_local or default)
         new = Mount(new_local, remote, m.read_only, m.refresh, m.cache, m.crypt, m.hide_crypt,
                     m.idle)
+        c.join_connection(new, conn.mounts)
         secrets = {new_local: ("", "", m.dir)} if m.crypt else None
         self.apply(conn.name, conn.mounts + [new], secrets=secrets)
 
@@ -682,7 +691,8 @@ class CLI:
                     m.read_only if read_only is None else read_only,
                     c.validate_refresh(refresh or m.refresh),
                     c.validate_cache(cache or m.cache), crypt,
-                    idle=m.idle if idle is None else c.validate_idle(idle))
+                    idle=m.idle if idle is None else c.validate_idle(idle),
+                    disabled=m.disabled, server_disabled=m.server_disabled)
         if hide_crypt is None and interactive and not crypt and conn.can_encrypt:
             hide_crypt = yes_no("Hide folders in it that have their own encrypted mount?",
                                 m.hide_crypt)
@@ -698,9 +708,35 @@ class CLI:
                    f"Removing {m.dir}", clean_dirs=[m.dir] if clean else None)
 
     def cmd_toggle(self, local: str, on: bool) -> None:
-        _conn, m = self.find_mount(local)
+        conn, m = self.find_mount(local)
+        if not m.active:
+            target = conn.name if m.server_disabled else m.dir
+            raise BackendError(f"{m.dir} is disabled. 'saddle-up-cli enable {target}' "
+                               "turns it back on.")
         (self.b.start if on else self.b.stop)(m)
         ok(f"{m.dir}: {self.b.status(m).text}")
+
+    def cmd_disable(self, target: str, off: bool) -> None:
+        """Switch a mount (its folder) or a whole connection (its name) off or on again,
+        keeping all its settings."""
+        if target.startswith("/"):
+            conn, m = self.find_mount(target)
+            if m.server_disabled and not off:
+                raise BackendError(f"The whole connection is disabled: 'saddle-up-cli enable "
+                                   f"{conn.name}' turns it back on.")
+            what, already, only = m.dir, m.disabled == off, m.dir
+        else:
+            conn = self.find(target)
+            if not conn.mounts:
+                raise BackendError(f"'{conn.name}' has no mounts, so there's nothing to "
+                                   + ("disable." if off else "enable."))
+            what, only = f"'{conn.name}'", None
+            already = c.connection_disabled(conn.mounts) == off
+        if already:
+            say(f"{what} is already {'disabled' if off else 'enabled'}.")
+            return
+        self.apply(conn.name, c.set_disabled(conn.mounts, off, only),
+                   f"{'Disabling' if off else 'Enabling'} {what}")
 
     def cmd_logs(self, local: str) -> None:
         conn, m = self.find_mount(local)
@@ -930,6 +966,7 @@ class CLI:
                 "  m) add a mount          c) change a mount        r) remove a mount\n"
                 "  p) clone a mount (same settings, another folder)\n"
                 "  u) mount now            d) unmount               t) test a connection\n"
+                "  s) disable or enable a mount or a whole connection (keeps the settings)\n"
                 "  l) show a mount's log   o) more (import, export, Flatpak, NAS)   q) quit")
             choice = ask(">").lower()
             try:
@@ -960,9 +997,11 @@ class CLI:
                         self.cmd_logs(local)
                     else:
                         self.cmd_toggle(local, choice == "u")
+                elif choice == "s" and conns:
+                    self.menu_disable(conns)
                 elif choice == "o":
                     self.more_menu()
-                elif choice in ("e", "x", "m", "t"):
+                elif choice in ("e", "x", "m", "t", "s"):
                     say("There are no connections yet.")
                 else:
                     say("Not an option.")
@@ -970,6 +1009,24 @@ class CLI:
                 say("Cancelled.")
             except (BackendError, c.ValidationError, OSError) as e:
                 warn(str(e))
+
+    def menu_disable(self, conns: list[Connection]) -> None:
+        state = {}
+        options = []
+        for x in conns:
+            if not x.mounts:
+                continue
+            state[x.name] = off = c.connection_disabled(x.mounts)
+            options.append((x.name, f"{'Enable' if off else 'Disable'} {x.name}, all its mounts"))
+            for m in x.mounts:
+                if not off:             # else only the connection as a whole
+                    state[m.dir] = m.disabled
+                    options.append((m.dir, f"    {'Enable' if m.disabled else 'Disable'} {m.dir}"))
+        if not options:
+            say("There are no mounts yet.")
+            return
+        target = choose("Which one?", options)
+        self.cmd_disable(target, not state[target])
 
     def more_menu(self) -> None:
         what = choose("More:", [("import", "Import connections from a file"),
@@ -1083,6 +1140,11 @@ def parser() -> argparse.ArgumentParser:
                     help="also delete the empty folders above its mount folder")
     sub.add_parser("mount", help="mount now").add_argument("local")
     sub.add_parser("unmount", help="unmount now").add_argument("local")
+    for verb, text in (("disable", "keep a mount or a whole connection, but don't mount it "
+                        "until it's enabled again"),
+                       ("enable", "turn a disabled mount or connection back on")):
+        sub.add_parser(verb, help=text).add_argument(
+            "target", help="a mount's local folder, or a connection's name")
     sub.add_parser("logs", help="a mount's log").add_argument("local")
     b = sub.add_parser("browse", help="list a remote folder's subfolders")
     b.add_argument("name")
@@ -1149,6 +1211,8 @@ def main(argv: list[str] | None = None, backend: Backend | None = None) -> int:
             cli.cmd_remove_mount(args.local, args.clean_folders)
         elif cmd in ("mount", "unmount"):
             cli.cmd_toggle(args.local, cmd == "mount")
+        elif cmd in ("disable", "enable"):
+            cli.cmd_disable(args.target, cmd == "disable")
         elif cmd == "logs":
             cli.cmd_logs(args.local)
         elif cmd == "browse":

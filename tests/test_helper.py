@@ -209,6 +209,80 @@ class ApplyAutomountTests(HelperTestCase):
             del m["idle"]
         self.assertEqual([m.idle for m in c.Connection.from_dict(d).mounts], [10, 10, 10])
 
+    def test_disable_one_and_all(self):
+        """Disabled: no units, not in the network script, folder empty but there, and
+        everything needed to bring it back is kept."""
+        units = lambda d: [os.path.exists(self.unit_path(u)) for u in
+                           (c.mount_unit(d), c.automount_unit(d))]
+        rows = [{"dir": self.home, "remote": "/home/alex", "idle": 0},
+                {"dir": self.notes, "remote": "/notes", "read_only": True}]
+        self.assertTrue(self.apply(rows)["ok"])
+        plain = read(self.paths.mounts_file("laptop"))
+        hook = read(self.paths.dispatcher("laptop"))
+
+        res = self.apply([dict(rows[0], disabled=True), rows[1]])
+        self.assertTrue(res["ok"], res)
+        self.assertEqual((res["removed"], res["mounts"][0]["disabled"]), ([], True))
+        self.assertEqual((units(self.home), units(self.notes)), ([False] * 2, [True] * 2))
+        self.assertEqual(os.listdir(self.home), [])
+        script = read(self.paths.dispatcher("laptop"))
+        self.assertIn(self.notes, script)
+        self.assertNotIn(self.home, script)
+        self.assertNotIn(c.mount_unit(self.home), script)
+
+        # The whole connection as well: nothing asks the server, which may be off
+        before = len(self.calls())
+        off = [dict(rows[0], disabled=True, server_disabled=True),
+               dict(rows[1], server_disabled=True)]
+        res = self.apply(off)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual((res["key_ok"], res["readable"]), (None, None))
+        self.assertNotIn("ssh ", self.calls()[before:])
+        self.assertFalse(os.path.exists(self.paths.dispatcher("laptop")))
+        self.assertEqual(units(self.notes), [False] * 2)
+        self.assertTrue(os.path.exists(self.paths.key("laptop")))
+        conn = c.read_connection(self.paths, "laptop")
+        self.assertTrue(c.connection_disabled(conn.mounts))
+        self.assertEqual([(m.idle, m.read_only) for m in conn.mounts], [(0, False), (10, True)])
+        copy = c.Connection.from_dict(json.loads(json.dumps(conn.to_dict())))   # exports
+        self.assertEqual(copy.mounts, conn.mounts)
+
+        # Renaming keeps it off
+        self.assertTrue(self.helper("rename", data={"old": "laptop", "new": "devbox"})["ok"])
+        self.assertEqual(c.read_connection(self.paths, "devbox").mounts, conn.mounts)
+        self.assertEqual(units(self.notes), [False] * 2)
+        self.assertTrue(self.helper("rename", data={"old": "devbox", "new": "laptop"})["ok"])
+
+        # Enabling the connection leaves the one disabled by itself
+        on = c.set_disabled(conn.mounts, False)
+        self.assertEqual([m.active for m in on], [False, True])
+        self.assertTrue(self.apply([m.to_dict() for m in on])["ok"])
+        self.assertEqual((units(self.home), units(self.notes)), ([False] * 2, [True] * 2))
+        on = c.set_disabled(on, False, self.home)
+        self.assertTrue(self.apply([m.to_dict() for m in on])["ok"])
+        self.assertEqual(units(self.home), [True] * 2)
+        self.assertEqual(read(self.paths.mounts_file("laptop")), plain)
+        self.assertEqual(read(self.paths.dispatcher("laptop")), hook)
+
+    def test_remove_disabled_mount(self):
+        """Its empty folder goes; files saved there meanwhile stay and are reported."""
+        rows = [{"dir": self.home, "remote": "/a", "disabled": True},
+                {"dir": self.notes, "remote": "/b", "disabled": True}]
+        self.apply(rows)
+        self.apply([dict(r, disabled=False) for r in rows])
+        self.apply(rows)
+        with open(os.path.join(self.notes, "mine.txt"), "w") as f:
+            f.write("x")
+        old = c.read_connection(self.paths, "laptop").mounts
+        self.assertEqual(c.files_in_the_way(old, c.set_disabled(old, False, self.home)), [])
+        self.assertEqual(c.files_in_the_way(old, c.set_disabled(old, False, self.notes)),
+                         [self.notes])
+        res = self.apply([])
+        self.assertTrue(res["ok"], res)
+        self.assertFalse(os.path.exists(self.home))
+        self.assertEqual(read(os.path.join(self.notes, "mine.txt")), "x")
+        self.assertIn("isn't empty", json.dumps(res))
+
     def test_never_idle_mounts_at_startup(self):
         """The network script mounts them once the server answers; others wait to be
         opened. An address renewal doesn't bring back one that was unmounted."""
@@ -363,6 +437,14 @@ class ServiceModeTests(HelperTestCase):
         self.assertFalse(os.path.exists(self.unit_path(c.mount_unit(self.home))))
         self.assertIn(f"systemctl stop {c.service_unit(self.home)}", self.calls())
         self.assertIn(f"systemctl start --no-block {c.service_unit(self.home)}", self.calls())
+
+    def test_disable(self):
+        row = {"dir": self.home, "remote": "/home/alex"}
+        self.apply([row])
+        self.assertTrue(self.apply([dict(row, server_disabled=True)])["ok"])
+        self.assertFalse(os.path.exists(self.unit_path(c.service_unit(self.home))))
+        self.assertTrue(self.apply([row])["ok"])
+        self.assertTrue(os.path.exists(self.unit_path(c.service_unit(self.home))))
 
     def test_switch_from_automount_cleans_old_units(self):
         open(self.unit_path(c.mount_unit(self.home)), "w").close()

@@ -1612,6 +1612,8 @@ class MainWindow(QMainWindow):
         self.conn_list = QListWidget()
         self.conn_list.currentRowChanged.connect(self.show_connection)
         self.conn_list.setMinimumWidth(200)
+        self.conn_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.conn_list.customContextMenuRequested.connect(self._connection_menu)
 
         # Right: one connection
         self.header = QLabel()
@@ -1645,11 +1647,13 @@ class MainWindow(QMainWindow):
         self.btn_clone.setToolTip("A new mount that starts as a copy of the selected one, "
                                   "to change into another folder")
         self.btn_remove = button("Remove mount", "list-remove", self.remove_mount)
+        self.btn_disable = button("Disable", "media-playback-pause", self.disable_mount)
         self.btn_start = button("Mount now", "media-playback-start", lambda: self.toggle(True))
         self.btn_stop = button("Unmount", "media-eject", lambda: self.toggle(False))
         self.btn_log = button("Show log", "view-list-text", self.show_log)
         row = QHBoxLayout()
-        for b in (self.btn_add, self.btn_edit, self.btn_clone, self.btn_remove):
+        for b in (self.btn_add, self.btn_edit, self.btn_clone, self.btn_remove,
+                  self.btn_disable):
             row.addWidget(b)
         row.addStretch()
         for b in (self.btn_start, self.btn_stop, self.btn_log):
@@ -1770,6 +1774,8 @@ class MainWindow(QMainWindow):
             mode += {"office": "; Google Docs as Office files",
                      "hide": "; Google Docs hidden"}.get(conn.docs,
                                                          "; Google Docs open in the browser")
+        if c.connection_disabled(self.desired.get(conn.name, [])):
+            mode = "disabled: nothing is mounted until you enable it (right-click it in the list)"
         usage = self.usage_text(conn)
         self.header.setText(f"<b style='font-size:14pt'>{conn.name}</b>&nbsp;&nbsp;"
                             f"{conn.describe()}<br>"
@@ -1806,7 +1812,8 @@ class MainWindow(QMainWindow):
     def load_usage(self, conn: Connection):
         """Ask the storage how full it is, at most every 5 minutes per connection."""
         when, _about = self.usage.get(conn.name, (0, None))
-        if time.monotonic() - when < 300 or (conn.is_ssh and not conn.mounts):
+        if time.monotonic() - when < 300 or (conn.is_ssh and not conn.mounts) \
+                or c.connection_disabled(conn.mounts):
             return
         self.usage[conn.name] = (time.monotonic(), None)
         name = conn.name
@@ -1862,7 +1869,10 @@ class MainWindow(QMainWindow):
                                            "hides encrypted" if m.hide_crypt else ""]))
             status = self.statuses.get(m.dir)
             if m.dir not in saved_dirs or m not in self.saved.get(conn.name, []):
-                state, text = "not-applied", "Not applied yet"
+                state, text = "not-applied", ("Not applied yet" if m.active
+                                              else "Disabled (not applied yet)")
+            elif not m.active:
+                state, text = "disabled", "Disabled"
             elif status is not None:
                 state, text = status.state, status.text
             else:
@@ -1872,10 +1882,24 @@ class MainWindow(QMainWindow):
                 item = QTableWidgetItem(value)
                 if col == 3:
                     item.setForeground(QColor(status_colour(state)))
+                elif not m.active:
+                    item.setForeground(QColor(status_colour("disabled")))
                 self.table.setItem(r, col, item)
             if selected and m.dir == selected.dir:
                 self.table.selectRow(r)
+        self._mark_connections()
         self._update_buttons()
+
+    def _mark_connections(self):
+        """Disabled connections are grey in the list and say so."""
+        for row, x in enumerate(self.connections):
+            item = self.conn_list.item(row)
+            if item is None:
+                continue
+            off = c.connection_disabled(self.desired.get(x.name, []))
+            item.setText(f"{x.name}{' (disabled)' if off else ''}\n{x.describe()}")
+            item.setData(Qt.ItemDataRole.ForegroundRole,
+                         QColor(status_colour("disabled")) if off else None)
 
     def _update_buttons(self):
         conn = self.current()
@@ -1885,8 +1909,16 @@ class MainWindow(QMainWindow):
         self.btn_remove.setEnabled(m is not None)
         self.btn_edit.setEnabled(m is not None)
         self.btn_clone.setEnabled(m is not None)
-        self.btn_start.setEnabled(applied and getattr(status, "state", "") != "mounted")
-        self.btn_stop.setEnabled(applied and getattr(status, "state", "") in ("mounted", "connecting"))
+        # With the whole connection disabled, enabling one of its mounts does nothing
+        self.btn_disable.setEnabled(m is not None and not m.server_disabled)
+        self.btn_disable.setText("Enable" if m and m.disabled else "Disable")
+        self.btn_disable.setToolTip(
+            "The whole connection is disabled: right-click it in the list to enable it"
+            if m and m.server_disabled else
+            "Mount it again, with the settings it had" if m and m.disabled else
+            "Keep this mount and its settings, but don't mount it until you enable it")
+        self.btn_start.setEnabled(applied and m.active and getattr(status, "state", "") != "mounted")
+        self.btn_stop.setEnabled(applied and m.active and getattr(status, "state", "") in ("mounted", "connecting"))
         self.btn_log.setEnabled(applied)
         changed = [n for n in self.desired if self.desired[n] != self.saved.get(n)]
         here = bool(conn and conn.name in changed)
@@ -2535,8 +2567,8 @@ class MainWindow(QMainWindow):
         dlg = AddMountDialog(self, self.backend, conn, lambda p: self.taken_reason(conn, p),
                              lambda p: self.own_mount(conn, p))
         if dlg.exec() and dlg.result_mount:
-            new = dlg.result_mount
             mounts = self.desired.setdefault(conn.name, [])
+            new = c.join_connection(dlg.result_mount, mounts)
             mounts[:] = [m for m in mounts if m.dir != new.dir] + [new]
             self._keep_secret(conn.name, new.dir, dlg.result_secret)
             self._fill_table()
@@ -2545,7 +2577,7 @@ class MainWindow(QMainWindow):
         if self.table.itemAt(pos) is None:
             return
         menu = QMenu(self)
-        for b in (self.btn_edit, self.btn_clone, self.btn_remove, None,
+        for b in (self.btn_edit, self.btn_clone, self.btn_disable, self.btn_remove, None,
                   self.btn_start, self.btn_stop, self.btn_log):
             if b is None:
                 menu.addSeparator()
@@ -2562,8 +2594,8 @@ class MainWindow(QMainWindow):
         dlg = AddMountDialog(self, self.backend, conn, lambda p: self.taken_reason(conn, p),
                              lambda p: self.own_mount(conn, p), template=m)
         if dlg.exec() and dlg.result_mount:
-            new = dlg.result_mount
             mounts = self.desired.setdefault(conn.name, [])
+            new = c.join_connection(dlg.result_mount, mounts)
             mounts[:] = [x for x in mounts if x.dir != new.dir] + [new]
             if dlg.result_secret:
                 self._keep_secret(conn.name, new.dir, dlg.result_secret)
@@ -2588,6 +2620,7 @@ class MainWindow(QMainWindow):
                              lambda p: self.own_mount(conn, p), existing=m)
         if dlg.exec() and dlg.result_mount:
             new = dlg.result_mount
+            new.disabled, new.server_disabled = m.disabled, m.server_disabled
             mounts = self.desired.setdefault(conn.name, [])
             mounts[:] = [new if x.dir == m.dir else x for x in mounts]
             self._keep_secret(conn.name, new.dir, dlg.result_secret)
@@ -2599,12 +2632,47 @@ class MainWindow(QMainWindow):
             self.desired[conn.name] = [x for x in self.desired[conn.name] if x.dir != m.dir]
             self._fill_table()
 
+    def disable_mount(self):
+        """Switch the selected mount off (or on again), keeping its settings."""
+        conn, m = self.current(), self.selected_mount()
+        if conn and m:
+            self._set_disabled(conn, not m.disabled, m.dir)
+
+    def _set_disabled(self, conn: Connection, off: bool, mount_dir: str | None = None):
+        """One mount, or (mount_dir None) the whole connection; done by Apply changes."""
+        self.desired[conn.name] = c.set_disabled(self.desired.get(conn.name, []), off,
+                                                 mount_dir)
+        self.show_connection()
+
+    def _connection_menu(self, pos):
+        item = self.conn_list.itemAt(pos)
+        if item is None:
+            return
+        self.conn_list.setCurrentItem(item)
+        self.connection_menu().exec(self.conn_list.viewport().mapToGlobal(pos))
+
+    def connection_menu(self) -> QMenu:
+        conn = self.current()
+        mounts = self.desired.get(conn.name, [])
+        off = c.connection_disabled(mounts)
+        menu = QMenu(self)
+        for act in (self.act_edit, self.act_test):
+            menu.addAction(act)
+        toggle = menu.addAction(
+            theme_icon("media-playback-start" if off else "media-playback-pause"),
+            "Enable connection" if off else "Disable connection",
+            lambda: self._set_disabled(conn, not off))
+        toggle.setEnabled(bool(mounts))
+        menu.addSeparator()
+        menu.addAction(self.act_remove_conn)
+        return menu
+
     def discard(self):
         conn = self.current()
         if conn:
             self.desired[conn.name] = list(self.saved.get(conn.name, []))
             self.crypt_secrets.pop(conn.name, None)
-            self._fill_table()
+            self.show_connection()
 
     def apply(self):
         conn = self.current()
@@ -2612,6 +2680,10 @@ class MainWindow(QMainWindow):
             return
         mounts = list(self.desired.get(conn.name, []))
         secrets = dict(self.crypt_secrets.get(conn.name, {}))
+        blocked = c.files_in_the_way(self.saved.get(conn.name, []), mounts)
+        if blocked:
+            show_error(self, c.files_in_the_way_text(blocked), "Apply changes")
+            return
         # Removed mounts: offer to delete the empty folders above their mount folders
         keep_dirs = {m.dir for m in mounts}
         gone = [m.dir for m in self.saved.get(conn.name, []) if m.dir not in keep_dirs]
