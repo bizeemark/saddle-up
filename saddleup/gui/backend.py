@@ -156,7 +156,9 @@ class Backend:
         return shutil.which("rclone") is not None
 
     def status(self, mount: Mount) -> Status:
-        return _status(self.mounts.status(mount.dir))
+        state = self.mounts.status(mount.dir)
+        text = getattr(self.mounts, "status_text", {}).get(state)
+        return Status(state, text) if text else _status(state)
 
     # ---------------------------------------------------------- root helper
     def run_helper(self, *args: str, data: dict | None = None, timeout: int = 900) -> dict:
