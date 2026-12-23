@@ -92,18 +92,32 @@ Setting up Plasma in that VM (UEFI, Proxmox Display = Default/Standard VGA):
 - No login screen at first: Xorg tried modesetting before scfb and quit with "Cannot run
   in framebuffer mode. Please specify busIDs". Fixed by
   `/usr/local/etc/X11/xorg.conf.d/driver-scfb.conf`, a `Section "Device"` with an
-  `Identifier` and `Driver "scfb"`. A GNOME VM will probably need it too.
+  `Identifier` and `Driver "scfb"`. The GNOME VM was given the same file.
 - Plasma 6.8 (already in the `latest` packages) has no X11 session, and
   `plasma6-kwin-x11` is due for removal after 2026-12-31, so don't `pkg upgrade` this VM.
 
-Not checked on FreeBSD yet: GNOME, NFS via mount_nfs (not built), scheduled backups
+**GNOME on FreeBSD (2026-12-23, separate VM, same base, `gnome-lite` 47 with GDM):** the
+window opens and the existing mounts show Mounted; a new SSH connection made in the
+window (key set up, mount added and applied) mounted, and its folder shows in Files. The
+user reports everything tried so far works.
+- VM setup: `xorg xf86-video-scfb mesa-dri gnome-lite`, the scfb file above, `/proc` in
+  fstab, `WaylandEnable=false` in `/usr/local/etc/gdm/custom.conf`, `dbus_enable` and
+  `gdm_enable` set to YES. The first login screen takes a while; GDM's
+  `g_dbus_proxy_new_for_bus_sync` assertion on the console did no harm.
+- Cosmetic: toolbar and button icons are a mix of old full-colour and symbolic ones.
+  `theme_icon()` takes any full-colour match before the symbolic versions, so an installed
+  legacy icon theme probably supplies some of them (not confirmed). Possible fix: try
+  symbolic first on GNOME (not built).
+
+Not checked on FreeBSD yet: on GNOME, the app's own SSH password window, the file picker
+and dark mode (not reported separately); on both, NFS via mount_nfs (not built), scheduled backups
 (cron), a busy mount on Apply, and removing a mount or connection in the window. Open
 idea: a browsing fallback for computers without the user's own SSH login.
 
 Next:
 
-1. FreeBSD step 3: the same window tests on GNOME, in a separate VM (`gnome-lite`, GDM);
-   then a port/pkg, and NFS through `mount_nfs`, if wanted.
+1. FreeBSD: the unchecked items above and the GNOME icons; then a port/pkg, and NFS
+   through `mount_nfs`, if wanted.
 2. Try the scheduled backups for real: checklist 31 confirmed on the desktop
    (2026-12-22: weekly, keep 3, no secrets, folder on an NFS share through a symlinked
    path with a space; Back up now wrote the file and Last backup showed it; the timer's
