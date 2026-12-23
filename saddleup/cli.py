@@ -19,6 +19,7 @@ import textwrap
 
 from . import backup as bk
 from . import common as c
+from . import vault
 from .common import Connection, Mount
 from .gui.backend import Backend, BackendError, Cancelled
 
@@ -845,12 +846,44 @@ class CLI:
             + ("" if self.b.backup_scheduled() or not settings["enabled"]
                else "  (not scheduled: save the settings again)"))
         say(f"Keep:     the newest {settings['keep']}")
-        say(f"Secrets:  {'included (keys, passwords, sign-ins)' if settings['secrets'] else 'not included'}")
+        v = settings.get("vault") or {}
+        say("Secrets:  " + ("included (keys, passwords, sign-ins), locked with your passcode"
+                            + (f" set on {v['made']}" if v.get("made") else "")
+                            if settings["secrets"] and v else
+                            "included, but no passcode is set: run 'saddle-up-cli backup "
+                            "passcode'" if settings["secrets"] else "not included"))
         state = self.b.backup_state()
         if state.get("ok"):
             say(f"Last:     {state.get('time', '')}  {state.get('file', '')}")
         elif state:
             warn(f"Last backup failed at {state.get('time', '')}: {state.get('error', '')}")
+
+    def ask_new_passcode(self, changing: bool) -> str:
+        say(f"The secrets in each backup are locked with a passcode, and a restore asks for "
+            f"it. Nobody can get it back if it's forgotten: keep it somewhere safe. At least "
+            f"{vault.MIN_PASSCODE} characters; a few unrelated words make a good one."
+            + (" Backups made until now keep their old passcode." if changing else ""))
+        if not sys.stdin.isatty():
+            raise c.ValidationError("Setting a passcode needs someone at the terminal.")
+        while True:
+            first = ask_valid("New passcode", vault.validate_passcode, secret=True)
+            if ask("Again", secret=True) == first:
+                return first
+            warn("The two didn't match. Once more.")
+
+    def cmd_backup_passcode(self) -> None:
+        old = self.b.backup_settings()
+        if not old:
+            raise c.ValidationError("Backups aren't set up yet: 'saddle-up-cli backup set'.")
+        if not vault.available():
+            raise c.ValidationError(vault.NO_GPG)
+        passcode = self.ask_new_passcode(bool(old.get("vault")))
+        say("Making the key (a few seconds; sudo)…")
+        settings = {k: old[k] for k in ("dir", "every", "keep", "secrets", "enabled")}
+        self.b.save_backup_settings(settings, False, passcode)
+        ok("Passcode set" + ("" if settings["secrets"] else
+                             ". Secrets aren't included yet: 'saddle-up-cli backup set "
+                             "--secrets'."))
 
     def cmd_backup_set(self, folder: str | None, every: str | None, keep: int | None,
                        secrets: bool | None, enabled: bool | None, now: bool = False) -> None:
@@ -869,7 +902,13 @@ class CLI:
             warn(bk.SECRETS_WARNING)
             if not yes_no("Include secrets in the backups?", False):
                 settings["secrets"] = False
-        result = self.b.save_backup_settings(settings, now)
+        passcode = None
+        if settings["secrets"] and not old.get("vault"):
+            if not vault.available():
+                raise c.ValidationError(vault.NO_GPG)
+            passcode = self.ask_new_passcode(False)
+            say("Making the key (a few seconds)…")
+        result = self.b.save_backup_settings(settings, now, passcode)
         ok(f"Backups: {settings['dir']}, "
            + (bk.EVERY[settings['every']][0].lower() if settings["enabled"] else "not scheduled")
            + f", keeping {settings['keep']}"
@@ -892,6 +931,19 @@ class CLI:
             self.cmd_import(path)
             return
         conns = self.b.import_data(data)
+        if bk.locked(data):
+            say("This backup's keys, passwords and sign-ins are locked with a passcode. "
+                "Leave it empty to set the connections up again like an import instead.")
+            while True:
+                passcode = ask("Passcode", secret=True)
+                if not passcode:
+                    self.cmd_import(path)
+                    return
+                try:
+                    data = self.b.unlock_backup(data, passcode)
+                    break
+                except vault.WrongPasscode as e:
+                    warn(str(e))
         here = {x.name for x in self.connections()}
         say(f"Backup of {data.get('from', '?')} from {data.get('created', '?')}, with secrets.")
         names = []
@@ -1060,9 +1112,12 @@ class CLI:
         elif what == "backup":
             self.cmd_backup_show()
             todo = choose("Backups:", [("now", "Back up now"), ("set", "Change the settings"),
+                                       ("passcode", "Set or change the secrets' passcode"),
                                        ("back", "Back")], "back")
             if todo == "now":
                 self.cmd_backup_now()
+            elif todo == "passcode":
+                self.cmd_backup_passcode()
             elif todo == "set":
                 old = self.b.backup_settings() or {}
                 folder = ask("Save backups in", old.get("dir")
@@ -1183,7 +1238,8 @@ def parser() -> argparse.ArgumentParser:
     bs.add_argument("--keep", type=int, help="how many of this computer's backups to keep")
     sec = bs.add_mutually_exclusive_group()
     sec.add_argument("--secrets", dest="secrets", action="store_true", default=None,
-                     help="include SSH keys, passwords and sign-ins (keep the files safe)")
+                     help="include SSH keys, passwords and sign-ins, locked with a passcode "
+                          "(asked for the first time)")
     sec.add_argument("--no-secrets", dest="secrets", action="store_false")
     sch = bs.add_mutually_exclusive_group()
     sch.add_argument("--on", dest="enabled", action="store_true", default=None,
@@ -1192,6 +1248,7 @@ def parser() -> argparse.ArgumentParser:
                      help="keep the settings but stop scheduled backups")
     bs.add_argument("--now", action="store_true", help="also make a backup right away")
     bsub.add_parser("now", help="make a backup now")
+    bsub.add_parser("passcode", help="set or change the passcode that locks the secrets")
     sub.add_parser("restore", help="restore connections from a backup").add_argument("file")
     f = sub.add_parser("flatpak", help="let Flatpak apps use the mounts")
     f.add_argument("action", nargs="?", choices=["on", "off", "status"], default="status")
@@ -1252,6 +1309,8 @@ def main(argv: list[str] | None = None, backend: Backend | None = None) -> int:
                                    args.enabled, args.now)
             elif args.backup_cmd == "now":
                 cli.cmd_backup_now()
+            elif args.backup_cmd == "passcode":
+                cli.cmd_backup_passcode()
             else:
                 cli.cmd_backup_show()
         elif cmd == "restore":

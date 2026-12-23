@@ -15,9 +15,10 @@ BuildRequires:  python3-devel
 BuildRequires:  desktop-file-utils
 BuildRequires:  appstream
 BuildRequires:  appstream-compose
-# For %%check: the tests use the real ssh-keygen and systemd-escape
+# For %%check: the tests use the real ssh-keygen, systemd-escape and gpg
 BuildRequires:  openssh-clients
 BuildRequires:  systemd
+BuildRequires:  gnupg2
 
 Requires:       %{name}-cli = %{version}-%{release}
 Requires:       python3-pyside6
@@ -42,6 +43,8 @@ Requires:       rclone
 Requires:       fuse3
 Requires:       openssh-clients
 Requires:       systemd
+# Locks the secrets in backups with the user's passcode
+Requires:       gnupg2
 Recommends:     nfs-utils
 
 %description cli

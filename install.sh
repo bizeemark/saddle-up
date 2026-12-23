@@ -53,6 +53,7 @@ if [[ "$OS" == FreeBSD ]]; then
     fi
     command -v rclone >/dev/null || NEED+=(rclone)
     command -v sudo >/dev/null || NEED+=(sudo)
+    command -v gpg >/dev/null || NEED+=(gnupg)
 else
     if [[ "$CLI_ONLY" == no ]]; then
         python3 -c 'import PySide6' 2>/dev/null || NEED+=(python3-pyside6)
@@ -60,6 +61,7 @@ else
     command -v rclone >/dev/null || NEED+=(rclone)
     command -v fusermount3 >/dev/null || NEED+=(fuse3)
     command -v pkexec >/dev/null || NEED+=(polkit)
+    command -v gpg >/dev/null || NEED+=(gnupg2)
 fi
 
 if [[ ${#NEED[@]} -gt 0 ]]; then

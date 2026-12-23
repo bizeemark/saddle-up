@@ -363,18 +363,29 @@ the app and catch up after the computer was off. Each file is named after the co
 (`saddle-up-backup-<computer>-<date>-<time>.json`), and only that computer's oldest
 backups are deleted, so several computers can share one folder.
 
-**Include secrets** puts the SSH keys, passwords and sign-in tokens in the backups too.
-Anyone with a copy can then reach your servers and cloud storage as you, so the files
-are saved readable only by you, and Saddle Up warns you and asks first. Keep them on
-storage you trust, and preferably not on the server or cloud the keys unlock (the window
-says so if the folder is inside one of your mounts).
+**Include secrets** puts the SSH keys, passwords and sign-in tokens in the backups too,
+locked with a passcode you choose (asked for when you first save; **Change passcode…**
+makes a new one, and older backups keep the passcode they were made with). Nobody can
+get the passcode back if it's forgotten; the connections and mounts still restore
+without their secrets. The lock is GnuPG with a key pair made for backups: the locking
+half stays on the computer, so scheduled backups run without the passcode, and each
+backup carries the unlocking half, sealed by the passcode, so one file and the passcode
+restore it anywhere. The passcode itself is never stored and never goes to the root
+helper. Anyone with a copy of a backup can still try to guess it, so pick a long one,
+and the files are saved readable only by you.
+
+Without Saddle Up, a backup's secrets open with plain `gpg`: save its `vault.key` and
+`vault.data` values to files, then `gpg --import key.asc` and `gpg --decrypt data.asc`
+(it asks for the passcode). Backups made before the passcode, with their secrets
+unlocked, still restore.
 
 **More → Restore from backup…** picks a backup file. One with secrets restores the ticked
 connections exactly (SSH connections reuse their old key, so the remote must still accept
 it) and sets their mounts up again, skipping folders already in use. One without secrets
 is set up like an import, asking for passwords and sign-ins. In a terminal:
 `saddle-up-cli backup show`, `backup set --dir FOLDER --every 1d --keep 10 [--secrets]`,
-`backup now` and `restore FILE`.
+`backup passcode` (set or change it), `backup now` and `restore FILE` (asks for the
+passcode).
 
 ### Flatpak apps
 
@@ -507,13 +518,14 @@ New in the later round (untested on real systems):
     `saddle-up-backup-<computer>-….json` appears (readable by others, no keys in it), and
     the window shows it as the last backup. `systemctl list-timers saddle-up-backup.timer`
     shows the next run.
-32. Tick **Include secrets**: the warning shows; **Save** asks to confirm. **Back up now**:
-    the new file is `-rw-------` and owned by you. Four more backups: only the newest 3
+32. Tick **Include secrets**: the warning shows; **Save** asks to confirm, then for a
+    passcode twice. **Back up now**: the new file is `-rw-------` and owned by you, and
+    `grep -c BEGIN.OPENSSH <file>` finds no key in it. Four more backups: only the newest 3
     of this computer's are left.
 33. Make a throwaway SSH connection with one mount, back up with secrets, remove the
-    connection (keep its key on the remote), then **Restore from backup…** that file: the
-    connection comes back with the same key and its mount works, with no password asked
-    for the remote.
+    connection (keep its key on the remote), then **Restore from backup…** that file: a
+    wrong passcode is refused, the right one restores the connection with the same key
+    and its mount works, with no password asked for the remote.
 
 `--demo` opens the window with sample data and changes nothing:
 

@@ -372,6 +372,31 @@ def main():
     assert win.empty.isVisible()
     shot(win, "main-window-empty.png")
 
+    # Backups: the passcode row shows with secrets, and a passcode is typed twice
+    backend.backup_settings = lambda: {"dir": "/home/alex/Backups/saddle-up", "every": "1d",
+                                       "keep": 5, "secrets": True, "enabled": True,
+                                       "vault": {"fingerprint": "AB" * 20, "made": "2026-12-23"}}
+    bdlg = gui.BackupDialog(win, backend, {}, [])
+    bdlg.show()
+    wait(qapp)
+    assert bdlg.passcode_row.isVisible() and "2026-12-23" in bdlg.passcode_state.text()
+    assert bdlg.passcode_button.text() == "Change passcode…"
+    shot(bdlg, "backups.png")
+    bdlg.secrets.setChecked(False)
+    assert not bdlg.passcode_row.isVisible()
+    bdlg.close()
+    pdlg = gui.PasscodeDialog(win)
+    ok_button = pdlg.buttons.button(gui.QDialogButtonBox.StandardButton.Ok)
+    pdlg.first.setText("short")
+    assert not ok_button.isEnabled() and "at least" in pdlg.problem.text()
+    pdlg.first.setText("correct horse battery")
+    pdlg.second.setText("correct horse")
+    assert not ok_button.isEnabled() and "match" in pdlg.problem.text()
+    pdlg.second.setText("correct horse battery")
+    assert ok_button.isEnabled() and pdlg.passcode() == "correct horse battery"
+    pdlg.close()
+    del backend.backup_settings
+
     win.desired.clear()
     win.close()
     print("smoke test passed")

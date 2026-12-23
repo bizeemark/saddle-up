@@ -38,6 +38,7 @@ import sys
 import time
 
 from . import backup as bk
+from . import vault
 from . import common as c
 from . import mountsys
 from .common import Mount, Paths, ValidationError
@@ -993,7 +994,8 @@ def run_backup(paths: Paths, settings: dict) -> dict:
         except KeyError:
             raise HelperError("The backup settings name no account to own the files: save "
                               "them again in Saddle Up.") from None
-        data = bk.build(paths, settings["secrets"])
+        data = bk.build(paths, settings["secrets"],
+                        bk.read_key(paths) if settings["secrets"] else None)
         path = bk.write(settings["dir"], data, owner.pw_uid, owner.pw_gid)
         pruned = bk.prune(settings["dir"], data["from"], settings["keep"])
     except (OSError, HelperError, ValidationError, c.StateLocked) as e:
@@ -1008,12 +1010,22 @@ def run_backup(paths: Paths, settings: dict) -> dict:
 
 
 def cmd_backup_settings(data: dict) -> dict:
-    """Save the backup settings and set the schedule; run_now also makes a backup."""
+    """Save the backup settings and set the schedule; run_now also makes a backup.
+    key (vault.make_key's, made by the app so the passcode never comes here) replaces
+    the key pair that locks the secrets."""
     paths = Paths()
     ms = mountsys.current(paths)
     settings = bk.validate_settings(data)
     settings["owner"] = local_user(data).pw_name
     os.makedirs(paths.rclone_dir, exist_ok=True)
+    key = bk.read_key(paths)
+    if data.get("key") is not None:
+        key = vault.check_key(data["key"])
+        write_file(bk.key_path(paths), json.dumps(key, indent=1) + "\n", 0o600)
+    if settings["secrets"] and not key:
+        raise ValidationError("Set a passcode to lock the secrets with first.")
+    settings["vault"] = {"fingerprint": key["fingerprint"], "made": key.get("made", "")} \
+        if key else None
     write_file(bk.settings_path(paths), json.dumps(settings, indent=1) + "\n", 0o644)
     if settings["enabled"]:
         _label, calendar, cron = bk.EVERY[settings["every"]]
@@ -1045,6 +1057,9 @@ def cmd_restore(data: dict) -> dict:
     if not bk.has_secrets(backup):
         raise ValidationError("This backup has no keys or passwords in it: use Import "
                               "instead.")
+    if bk.locked(backup):
+        raise ValidationError("The backup's secrets are still locked: unlock them with "
+                              "the passcode first.")
     wanted = data.get("names")
     by_name = {}
     for d in backup["connections"]:

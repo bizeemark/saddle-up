@@ -143,6 +143,21 @@ The golden files gained only `"idle": 10` in the answers. Tested in
 the sandbox and offscreen; not yet on a real Fedora, nor whether it cures Dolphin. To
 check on Fedora: after a reboot, Never mounts show Mounted before anything opens them.
 
+**Passcode-locked secrets in backups (built 2026-12-23):** `saddleup/vault.py`
+(GnuPG, a throwaway --homedir per call, passcode through a pipe fd). Setting a passcode
+makes a key pair in the app (user side, ~3 s), sends both armored halves to
+`backup-settings` as `key`; the helper checks they match and keeps them in
+/etc/rclone/saddle-up-backup-key.json (0600), plus fingerprint/date as `vault` in the
+settings. Each backup with secrets (format version 2) has `vault: {kind, fingerprint,
+made, key (passcode-protected secret half), data (the files, encrypted)}` and no
+`files`. Restore unlocks in the app (`bk.unlock`) and sends the helper the unlocked
+backup as before; the helper refuses a locked one. Plain secrets are no longer written;
+old files with `files` still restore. Settings saved with secrets but no key make the
+run fail, saying to run `backup passcode`. GUI: passcode row + PasscodeDialog in
+Backups, unlock prompt (with Restore without secrets) on restore. CLI: `backup passcode`,
+prompt on `backup set --secrets` and `restore`. Spec: Requires/BuildRequires gnupg2.
+Tested in the sandbox with real gpg 2.4 and offscreen; not yet on Fedora (README 32-33).
+
 **Mount at startup (built 2026-12-23):** its own choice per mount, no longer tied to
 Unmount when idle = Never. `Mount.startup` (None on construction means what idle implies:
 on for Never), a checkbox under Unmount when idle in the mount dialog, `--startup` /

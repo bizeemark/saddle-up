@@ -20,6 +20,11 @@ from saddleup import common as c  # noqa: E402
 from saddleup.gui.backend import Backend  # noqa: E402
 
 
+def read_text(path):
+    with open(path) as f:
+        return f.read()
+
+
 class CLITestCase(th.HelperTestCase):
     def setUp(self):
         super().setUp()
@@ -47,6 +52,25 @@ class CLITestCase(th.HelperTestCase):
 
 
 class CLITests(CLITestCase):
+    def test_restore_locked_backup(self):
+        """A restore asks for the passcode, again after a wrong one."""
+        from test_backup import PASSCODE, test_key
+        from saddleup import backup as bk
+        self.backend.prepare("laptop", "192.168.1.20", 22, "alex", [th.HOST_KEY])
+        home = os.path.join(self.mnt, "laptop")
+        self.assertEqual(self.run_cli("add-mount", "laptop", "/home/alex", home)[0], 0)
+        key = read_text(self.paths.key("laptop"))
+        path = os.path.join(self.root, "backup.json")
+        with open(path, "w") as f:
+            json.dump(bk.build(self.paths, True, test_key()), f)
+        self.assertEqual(self.run_cli("remove", "laptop")[0], 0)
+        code, out = self.run_cli("restore", path, answers=["y"],
+                                 secrets=["wrong passcode", PASSCODE])
+        self.assertEqual(code, 0, out)
+        self.assertIn("doesn't unlock", out)
+        self.assertIn("Restored: laptop", out)
+        self.assertEqual(read_text(self.paths.key("laptop")), key)
+
     def test_list_empty(self):
         code, out = self.run_cli("list")
         self.assertEqual(code, 0)

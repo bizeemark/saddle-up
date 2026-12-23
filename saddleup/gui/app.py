@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import backup as bk
+from .. import vault
 from .. import common as c
 from ..common import Connection, Mount
 from .backend import Backend, BackendError, Cancelled, FakeBackend
@@ -1312,6 +1313,93 @@ class PreferencesDialog(QDialog):
         self.accept()
 
 
+class PasscodeDialog(QDialog):
+    """A new passcode for the backups' secrets, typed twice."""
+
+    def __init__(self, parent: QWidget, changing: bool = False):
+        super().__init__(parent)
+        self.setWindowTitle("Change the passcode" if changing else "Set a passcode")
+        intro = QLabel(
+            "The secrets in each backup are locked with this passcode, and a restore asks "
+            "for it. Nobody can get it back if it's forgotten, so keep it somewhere safe, "
+            "such as your password manager. Long is better than clever: a few unrelated "
+            f"words make a good one. At least {vault.MIN_PASSCODE} characters."
+            + ("\n\nBackups made until now keep the passcode they were made with."
+               if changing else ""))
+        intro.setWordWrap(True)
+        self.first, self.second = QLineEdit(), QLineEdit()
+        for edit in (self.first, self.second):
+            edit.setEchoMode(QLineEdit.EchoMode.Password)
+            edit.textChanged.connect(self._check)
+        self.problem = QLabel()
+        self.problem.setStyleSheet("color: palette(placeholder-text);")
+        form = QFormLayout()
+        form.addRow("Passcode:", self.first)
+        form.addRow("Again:", self.second)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                                        | QDialogButtonBox.StandardButton.Cancel)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.addWidget(intro)
+        layout.addLayout(form)
+        layout.addWidget(self.problem)
+        layout.addWidget(self.buttons)
+        self.setMinimumWidth(480)
+        self._check()
+
+    def _check(self, *_):
+        first, second = self.first.text(), self.second.text()
+        try:
+            vault.validate_passcode(first)
+            problem = "" if first == second else "The two don't match yet."
+        except c.ValidationError as e:
+            problem = str(e)
+        self.problem.setText(problem)
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(not problem)
+
+    def passcode(self) -> str:
+        return self.first.text()
+
+
+def ask_backup_passcode(parent: QWidget, data: dict, problem: str = "") -> str | None:
+    """The passcode to unlock a backup's secrets, or None (cancelled). "" = restore
+    without them."""
+    box = QDialog(parent)
+    box.setWindowTitle("Unlock the backup")
+    v = data.get("vault") or {}
+    intro = QLabel("This backup's keys, passwords and sign-ins are locked with a passcode"
+                   + (f" (set on {v['made']})" if v.get("made") else "") + ". Type it to "
+                   "restore them. Without it, the connections can still be set up again "
+                   "like an import, asking for each password and sign-in.")
+    intro.setWordWrap(True)
+    edit = QLineEdit()
+    edit.setEchoMode(QLineEdit.EchoMode.Password)
+    note = QLabel(problem)
+    note.setStyleSheet("color: palette(placeholder-text);")
+    note.setVisible(bool(problem))
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+    unlock = buttons.addButton("Unlock", QDialogButtonBox.ButtonRole.AcceptRole)
+    plain = buttons.addButton("Restore without secrets", QDialogButtonBox.ButtonRole.ActionRole)
+    chosen = {"plain": False}
+    plain.clicked.connect(lambda: (chosen.update(plain=True), box.accept()))
+    unlock.clicked.connect(box.accept)
+    buttons.rejected.connect(box.reject)
+    unlock.setEnabled(False)
+    edit.textChanged.connect(lambda t: unlock.setEnabled(bool(t)))
+    form = QFormLayout()
+    form.addRow("Passcode:", edit)
+    layout = QVBoxLayout(box)
+    layout.addWidget(intro)
+    layout.addLayout(form)
+    layout.addWidget(note)
+    layout.addWidget(buttons)
+    box.setMinimumWidth(520)
+    if not box.exec():
+        return None
+    return "" if chosen["plain"] else edit.text()
+
+
 class BackupDialog(QDialog):
     """More → Backups: where scheduled backups go, how often, how many to keep, and
     whether they hold secrets (with a warning to keep those somewhere safe)."""
@@ -1326,6 +1414,8 @@ class BackupDialog(QDialog):
         self.setWindowTitle("Backups")
         saved = backend.backup_settings() or {}
         self.saved_secrets = bool(saved.get("secrets"))
+        self.vault_info = saved.get("vault")    # {"fingerprint", "made"} once a passcode's set
+        self.new_passcode: str | None = None
 
         self.folder = QLineEdit(saved.get("dir") or os.path.join(
             os.path.expanduser("~"), "Backups", "saddle-up"))
@@ -1353,6 +1443,14 @@ class BackupDialog(QDialog):
         self.secrets = QCheckBox("Include secrets (SSH keys, passwords and sign-ins)")
         self.secrets.setChecked(self.saved_secrets)
         self.secrets.toggled.connect(self.update_warnings)
+        self.passcode_state = QLabel()
+        self.passcode_button = QPushButton(theme_icon("dialog-password"), "Set passcode…")
+        self.passcode_button.clicked.connect(self.change_passcode)
+        self.passcode_row = QWidget()
+        prow = QHBoxLayout(self.passcode_row)
+        prow.setContentsMargins(0, 0, 0, 0)
+        prow.addWidget(self.passcode_state, 1)
+        prow.addWidget(self.passcode_button)
 
         self.plain_note = QLabel(
             "Without secrets, a restore sets the connections and mounts up again and asks "
@@ -1384,6 +1482,7 @@ class BackupDialog(QDialog):
         form.addRow("How often:", self.every)
         form.addRow("Keep the newest:", self.keep)
         form.addRow("", self.secrets)
+        form.addRow("", self.passcode_row)
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save
                                         | QDialogButtonBox.StandardButton.Close)
@@ -1425,10 +1524,30 @@ class BackupDialog(QDialog):
                     return f"'{name}'" + (f" ({conn.describe()})" if conn else "")
         return None
 
+    def passcode_text(self) -> str:
+        if self.new_passcode is not None:
+            return "New passcode: it's used from the next backup once you save."
+        if self.vault_info:
+            made = self.vault_info.get("made")
+            return "Locked with your passcode" + (f" (set on {made})." if made else ".")
+        return "No passcode yet: you'll set one when you save."
+
+    def change_passcode(self) -> bool:
+        dlg = PasscodeDialog(self, changing=bool(self.vault_info or self.new_passcode))
+        if not dlg.exec():
+            return False
+        self.new_passcode = dlg.passcode()
+        self.update_warnings()
+        return True
+
     def update_warnings(self, *_):
         on = self.secrets.isChecked()
         self.plain_note.setVisible(not on)
         self.secret_box.setVisible(on)
+        self.passcode_row.setVisible(on)
+        self.passcode_state.setText(self.passcode_text())
+        self.passcode_button.setText("Change passcode…" if self.vault_info or self.new_passcode
+                                     else "Set passcode…")
         text = bk.SECRETS_WARNING
         where = self.inside_mount(self.folder.text().strip())
         if where:
@@ -1473,11 +1592,22 @@ class BackupDialog(QDialog):
             box.exec()
             if box.clickedButton() is not yes:
                 return
+        if settings["secrets"] and not self.vault_info and self.new_passcode is None:
+            if not vault.available():
+                show_error(self, vault.NO_GPG, "Backups")
+                return
+            if not self.change_passcode():
+                return
+        passcode = self.new_passcode if settings["secrets"] else None
         self.buttons.setEnabled(False)
 
         def done(result):
             self.buttons.setEnabled(True)
             self.saved_secrets = settings["secrets"]
+            if passcode is not None:
+                self.new_passcode = None
+            self.vault_info = (result.get("settings") or {}).get("vault") or self.vault_info
+            self.update_warnings()
             self.last.setText(self.last_text())
             if run_now:
                 b = result.get("backup", {})
@@ -1493,8 +1623,8 @@ class BackupDialog(QDialog):
             if not isinstance(err, Cancelled):
                 show_error(self, err, "Backups")
 
-        self.jobs.run(lambda: self.backend.save_backup_settings(settings, run_now), done,
-                      failed)
+        self.jobs.run(lambda: self.backend.save_backup_settings(settings, run_now, passcode),
+                      done, failed)
 
 
 # ---------------------------------------------------------------- main window
@@ -2381,6 +2511,30 @@ class MainWindow(QMainWindow):
                 "passwords and sign-ins, and SSH connections get a new key.")
             self.import_from(conns)
             return
+        if bk.locked(data):
+            self._unlock_backup(data, conns)
+            return
+        self._restore_unlocked(data, conns)
+
+    def _unlock_backup(self, data: dict, conns: list[Connection], problem: str = ""):
+        passcode = ask_backup_passcode(self, data, problem)
+        if passcode is None:
+            return
+        if passcode == "":
+            self.import_from(conns)
+            return
+
+        def failed(err):
+            if isinstance(err, vault.WrongPasscode):
+                self._unlock_backup(data, conns, str(err) + " Try again.")
+            else:
+                show_error(self, err, "Restore")
+
+        self.jobs.run(lambda: self.backend.unlock_backup(data, passcode),
+                      lambda unlocked: self._restore_unlocked(unlocked, conns), failed,
+                      busy="Unlocking the backup…")
+
+    def _restore_unlocked(self, data: dict, conns: list[Connection]):
         here = {x.name for x in self.connections}
         dlg = QDialog(self)
         dlg.setWindowTitle("Restore from backup")

@@ -15,7 +15,20 @@ from test_helper import HelperTestCase, read  # noqa: E402
 
 from saddleup import backup as bk  # noqa: E402
 from saddleup import common as c  # noqa: E402
+from saddleup import vault  # noqa: E402
 from saddleup.common import ValidationError  # noqa: E402
+
+PASSCODE = "correct horse battery"
+_KEY = {}
+
+
+def test_key():
+    """One key pair for all the tests (making one takes a few seconds)."""
+    if not vault.available():
+        raise unittest.SkipTest("GnuPG isn't installed")
+    if not _KEY:
+        _KEY.update(vault.make_key(PASSCODE))
+    return dict(_KEY)
 
 
 def mode(path):
@@ -77,12 +90,39 @@ class BackupTests(HelperTestCase):
         conns = Backend(helper="/nonexistent", paths=self.paths).import_data(data)
         self.assertEqual(conns[0].name, "laptop")
 
+    def test_secrets_need_a_passcode(self):
+        res = self.helper("backup-settings", data={"dir": self.dest, "secrets": True})
+        self.assertFalse(res["ok"])
+        self.assertIn("passcode", res["error"])
+        self.assertIsNone(bk.read_key(self.paths))
+        # Settings from before the vault, with secrets on: the run says what to do
+        os.makedirs(self.paths.rclone_dir, exist_ok=True)
+        with open(bk.settings_path(self.paths), "w") as f:
+            json.dump({"dir": self.dest, "secrets": True, "owner": "root"}, f)
+        res = self.helper("backup-run")
+        self.assertFalse(res["ok"])
+        self.assertIn("backup passcode", res["error"])
+
     def test_backup_with_secrets(self):
-        res = self.settings(secrets=True, run_now=True)
+        key = test_key()
+        res = self.settings(secrets=True, run_now=True, key=key)
         path = res["backup"]["file"]
         self.assertEqual(mode(path), 0o600)
+        self.assertEqual(mode(bk.key_path(self.paths)), 0o600)
+        self.assertEqual(bk.read_settings(self.paths)["vault"],
+                         {"fingerprint": key["fingerprint"], "made": key["made"]})
         data = self.load(path)
-        self.assertTrue(bk.has_secrets(data))
+        self.assertTrue(bk.has_secrets(data) and bk.locked(data))
+        self.assertNotIn("files", data)
+        self.assertEqual(data["version"], 2)
+        # Nothing secret is readable without the passcode
+        text = json.dumps(data)
+        for secret in (read(self.paths.key("laptop")).split("\n")[1], "id_ed25519_laptop"):
+            self.assertNotIn(secret, text)
+        with self.assertRaises(vault.WrongPasscode):
+            bk.unlock(data, "not the passcode")
+        data = bk.unlock(data, PASSCODE)
+        self.assertFalse(bk.locked(data))
         key = base64.b64decode(data["files"]["id_ed25519_laptop"]["data"]).decode()
         self.assertEqual(key, read(self.paths.key("laptop")))
         self.assertIn("laptop.conf", data["files"])
@@ -125,9 +165,27 @@ class BackupTests(HelperTestCase):
         self.assertFalse(res["ok"])
         self.assertIn("aren't set up", res["error"])
 
-    def test_restore_with_secrets(self):
-        res = self.settings(secrets=True, run_now=True)
+    def test_scheduled_run_keeps_the_key(self):
+        key = test_key()
+        self.settings(secrets=True, key=key)
+        self.settings(secrets=True, keep=5)       # saved again without a new key: kept
+        res = self.helper("backup-run")
+        self.assertTrue(res["ok"], res)
         data = self.load(res["backup"]["file"])
+        self.assertEqual(data["vault"]["fingerprint"], key["fingerprint"])
+        self.assertIn("id_ed25519_laptop", bk.unlock(data, PASSCODE)["files"])
+        # A damaged or mismatched key is refused
+        res = self.helper("backup-settings", data={"dir": self.dest, "secrets": True,
+                                                   "key": {**key, "public": "nonsense"}})
+        self.assertFalse(res["ok"])
+
+    def test_restore_with_secrets(self):
+        res = self.settings(secrets=True, run_now=True, key=test_key())
+        locked = self.load(res["backup"]["file"])
+        res = self.helper("restore", data={"backup": locked, "names": ["laptop"]})
+        self.assertFalse(res["ok"])
+        self.assertIn("still locked", res["error"])
+        data = bk.unlock(locked, PASSCODE)
         key = read(self.paths.key("laptop"))
         self.assertTrue(self.helper("remove-connection", "laptop", data={})["ok"])
         self.assertFalse(os.path.exists(self.paths.key("laptop")))
@@ -153,9 +211,11 @@ class BackupTests(HelperTestCase):
         res = self.helper("restore", data={"backup": data, "names": ["laptop"]})
         self.assertFalse(res["ok"])
         self.assertIn("Import", res["error"])
-        # Only the connection's own file names are restored
-        self.settings(secrets=True)
-        data = self.load(self.helper("backup-run")["backup"]["file"])
+        # Only the connection's own file names are restored. (A backup from before the
+        # vault, with its secrets in "files", reads like an unlocked one.)
+        self.settings(secrets=True, key=test_key())
+        data = bk.unlock(self.load(self.helper("backup-run")["backup"]["file"]), PASSCODE)
+        data.pop("vault")
         self.helper("remove-connection", "laptop", data={})
         data["files"]["../../evil"] = {"data": base64.b64encode(b"x").decode()}
         data["files"]["other.conf"] = {"data": base64.b64encode(b"x").decode()}
@@ -165,8 +225,8 @@ class BackupTests(HelperTestCase):
         self.assertFalse(os.path.exists(os.path.join(self.root, "evil")))
 
     def test_restore_skips_taken_folders(self):
-        res = self.settings(secrets=True, run_now=True)
-        data = self.load(res["backup"]["file"])
+        res = self.settings(secrets=True, run_now=True, key=test_key())
+        data = bk.unlock(self.load(res["backup"]["file"]), PASSCODE)
         self.helper("remove-connection", "laptop", data={})
         self.prepare("other")
         self.assertTrue(self.apply([{"dir": self.home, "remote": "/x"}], name="other")["ok"])
@@ -189,6 +249,22 @@ class BackupValidation(unittest.TestCase):
     def test_conf_section(self):
         text = "[gdrive]\ntype = drive\ntoken = t\n\n[gdrive--abc]\ntype = crypt\n"
         self.assertEqual(bk.conf_section(text, "gdrive"), "[gdrive]\ntype = drive\ntoken = t\n")
+
+    def test_passcode_and_key_checks(self):
+        for bad in (None, "", "short", "line\nbreak passcode"):
+            with self.assertRaises(ValidationError, msg=bad):
+                vault.validate_passcode(bad)
+        key = test_key()
+        self.assertEqual(vault.check_key(key)["fingerprint"], key["fingerprint"])
+        for bad in (None, {}, {**key, "secret": key["public"]},
+                    {**key, "public": key["secret"]}, {**key, "public": "x" * 10}):
+            with self.assertRaises(ValidationError):
+                vault.check_key(bad)
+        box = vault.lock(key, b"hello")
+        self.assertEqual(vault.unlock(box, PASSCODE), b"hello")
+        for broken in ({**box, "data": "x"}, {**box, "kind": "other"}, None):
+            with self.assertRaises(ValidationError):
+                vault.unlock(broken, PASSCODE)
 
     def test_load(self):
         for bad in (None, [], {"format": "x"}, {"format": bk.FORMAT}):

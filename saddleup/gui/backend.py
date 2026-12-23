@@ -25,6 +25,7 @@ import urllib.request
 from dataclasses import dataclass
 
 from .. import backup as bk
+from .. import vault
 from .. import common as c
 from .. import mountsys
 from ..common import Connection, Mount
@@ -497,8 +498,18 @@ class Backend:
     def backup_scheduled(self) -> bool:
         return self.mounts.backup_scheduled()
 
-    def save_backup_settings(self, settings: dict, run_now: bool = False) -> dict:
-        return self.run_helper("backup-settings", data={**settings, "run_now": run_now})
+    def save_backup_settings(self, settings: dict, run_now: bool = False,
+                             passcode: str | None = None) -> dict:
+        """passcode: a new one for the secrets. The key pair is made here, as the user,
+        so the passcode itself never goes to the root helper."""
+        data = {**settings, "run_now": run_now}
+        if passcode is not None:
+            data["key"] = vault.make_key(passcode)
+        return self.run_helper("backup-settings", data=data)
+
+    @staticmethod
+    def unlock_backup(data: dict, passcode: str) -> dict:
+        return bk.unlock(data, passcode)
 
     def backup_now(self) -> dict:
         return self.run_helper("backup-run")

@@ -4,7 +4,12 @@ A backup is one JSON file, saddle-up-backup-<computer>-<YYYYmmdd-HHMMSS>.json, h
 the connections and their mounts in the same form as an export file, so a backup
 without secrets can be imported like an export. With secrets it also holds each
 connection's files from /etc/rclone (rclone config with passwords and tokens, SSH key,
-pinned host key), base64-encoded, and is written readable only by its owner.
+pinned host key), locked in a vault that only the user's passcode opens (vault.py), and
+is written readable only by its owner. Backups made before the vault carry those files
+base64-encoded in "files"; they still restore.
+
+The vault's key pair: /etc/rclone/saddle-up-backup-key.json (root only). Its fingerprint
+and date are also in the settings, so the app can say when the passcode was set.
 
 Settings: /etc/rclone/saddle-up-backup.json (no secrets, anyone can read it). The last
 run's result: <state dir>/backup-state.json. The schedule is a systemd timer or a cron
@@ -24,10 +29,11 @@ import tempfile
 import time
 
 from . import common as c
+from . import vault
 from .common import Paths, ValidationError
 
 FORMAT = "saddle-up-backup"
-VERSION = 1
+VERSION = 2                     # 2: secrets in a passcode-locked vault
 
 # key: (label, systemd OnCalendar, cron fields)
 EVERY = {
@@ -42,11 +48,11 @@ DEFAULT_KEEP = 10
 MAX_KEEP = 365
 
 SECRETS_WARNING = (
-    "These backups will hold your SSH keys, passwords and sign-in tokens. Anyone who "
-    "gets a copy can reach your servers and cloud storage as you. Keep them in a folder "
-    "only you can read, on storage you trust: not a shared or public folder, and "
-    "preferably not on the same server or cloud the keys unlock. The files are saved "
-    "readable only by you.")
+    "These backups will hold your SSH keys, passwords and sign-in tokens, locked with a "
+    "passcode you choose. Restoring them needs that passcode: nobody can get it back if "
+    "it's forgotten, though the connections and mounts still restore without their "
+    "secrets. Anyone with a copy of a backup can try to guess the passcode, so pick a "
+    "long one and still keep the backups somewhere only you can read.")
 
 NAME_RE = re.compile(r"^saddle-up-backup-(?P<host>[A-Za-z0-9._-]+?)-(?P<stamp>\d{8}-\d{6})"
                      r"(?:-(?P<n>\d+))?\.json$")
@@ -58,6 +64,10 @@ def host_name() -> str:
 
 def settings_path(paths: Paths) -> str:
     return os.path.join(paths.rclone_dir, "saddle-up-backup.json")
+
+
+def key_path(paths: Paths) -> str:
+    return os.path.join(paths.rclone_dir, "saddle-up-backup-key.json")
 
 
 def state_path(paths: Paths) -> str:
@@ -112,7 +122,19 @@ def read_settings(paths: Paths) -> dict | None:
     except ValidationError:
         return None
     out["owner"] = data.get("owner") if isinstance(data.get("owner"), str) else ""
+    v = data.get("vault")
+    out["vault"] = ({"fingerprint": str(v.get("fingerprint", "")), "made": str(v.get("made", ""))}
+                    if isinstance(v, dict) else None)
     return out
+
+
+def read_key(paths: Paths) -> dict | None:
+    """The vault's key pair (root only), or None when no passcode was set."""
+    data = read_json(key_path(paths))
+    if not data or not all(isinstance(data.get(k), str) for k in ("public", "secret",
+                                                                  "fingerprint")):
+        return None
+    return data
 
 
 def read_state(paths: Paths) -> dict:
@@ -127,7 +149,11 @@ def connection_files(paths: Paths, name: str) -> list[str]:
                         paths.known_hosts(name), paths.info(name)) if os.path.exists(p)]
 
 
-def build(paths: Paths, secrets: bool) -> dict:
+def build(paths: Paths, secrets: bool, key: dict | None = None) -> dict:
+    """The backup's content. With secrets, key (read_key) locks them in the vault."""
+    if secrets and not key:
+        raise ValidationError("No passcode is set for the secrets: set one in Saddle Up "
+                              "(More → Backups) or with 'saddle-up-cli backup passcode'.")
     conns = []
     files: dict[str, dict] = {}
     for conn in c.read_all(paths):
@@ -144,7 +170,7 @@ def build(paths: Paths, secrets: bool) -> dict:
            "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "secrets": secrets,
            "connections": conns}
     if secrets:
-        out["files"] = files
+        out["vault"] = vault.lock(key, json.dumps(files).encode("utf-8"))
     return out
 
 
@@ -216,7 +242,26 @@ def load(data) -> dict:
 
 
 def has_secrets(data: dict) -> bool:
-    return bool(data.get("secrets")) and isinstance(data.get("files"), dict)
+    return bool(data.get("secrets")) and (isinstance(data.get("files"), dict)
+                                          or isinstance(data.get("vault"), dict))
+
+
+def locked(data: dict) -> bool:
+    """Whether its secrets need the passcode first (unlock)."""
+    return has_secrets(data) and not isinstance(data.get("files"), dict)
+
+
+def unlock(data: dict, passcode: str) -> dict:
+    """The backup with its secrets unlocked into "files", as the restore reads them.
+    Raises vault.WrongPasscode or ValidationError."""
+    plain = vault.unlock(data.get("vault"), passcode)
+    try:
+        files = json.loads(plain.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise ValidationError("The backup's locked secrets are damaged.") from None
+    if not isinstance(files, dict):
+        raise ValidationError("The backup's locked secrets are damaged.")
+    return {**data, "files": files}
 
 
 def allowed_files(name: str) -> dict[str, int]:
