@@ -150,8 +150,10 @@ column in `.mounts` (`mount`, `server` or `mount+server`), left out when unused,
 golden files didn't change. Apply takes a disabled mount off the system the way removing
 does, keeps its folder, `.mounts` line and crypt section, and leaves it out of the
 NetworkManager script. With everything disabled the server isn't contacted. Tested in the
-sandbox on all three mount setups and offscreen; not yet on a real system. To check:
-disable, reboot, still off; enable, mounted again without entering anything.
+sandbox on all three mount setups and offscreen. Confirmed on the Fedora
+desktop (2026-12-23): disabling and enabling a mount. The connection's switch was only in
+the right-click menu and got missed, so it's in the toolbar too. Still to check: a whole
+connection, that it stays off after a reboot, and FreeBSD.
 
 Next:
 

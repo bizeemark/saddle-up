@@ -1547,6 +1547,8 @@ class MainWindow(QMainWindow):
 
         self.act_new = action("New connection", "list-add", self.new_connection, "Ctrl+N")
         self.act_edit = action("Edit", "document-edit", self.edit_connection)
+        self.act_disable_conn = action("Disable connection", "media-playback-pause",
+                                       self.disable_connection)
         self.act_remove_conn = action("Remove connection", "list-remove", self.remove_connection)
         self.act_test = action("Test", "network-connect", self.test_connection)
         self.act_test.setToolTip("Check the connection and every mount's folder, with the "
@@ -1758,6 +1760,7 @@ class MainWindow(QMainWindow):
         self.act_edit.setEnabled(conn is not None)
         self.act_remove_conn.setEnabled(conn is not None)
         self.act_test.setEnabled(conn is not None)
+        self._update_disable_action()
         if not conn:
             return
         mode = ("always on: mounted at startup, reconnects by itself"
@@ -1775,7 +1778,7 @@ class MainWindow(QMainWindow):
                      "hide": "; Google Docs hidden"}.get(conn.docs,
                                                          "; Google Docs open in the browser")
         if c.connection_disabled(self.desired.get(conn.name, [])):
-            mode = "disabled: nothing is mounted until you enable it (right-click it in the list)"
+            mode = "disabled: nothing is mounted until you enable the connection"
         usage = self.usage_text(conn)
         self.header.setText(f"<b style='font-size:14pt'>{conn.name}</b>&nbsp;&nbsp;"
                             f"{conn.describe()}<br>"
@@ -1888,7 +1891,21 @@ class MainWindow(QMainWindow):
             if selected and m.dir == selected.dir:
                 self.table.selectRow(r)
         self._mark_connections()
+        self._update_disable_action()
         self._update_buttons()
+
+    def _update_disable_action(self):
+        """The toolbar's (and right-click menu's) Disable/Enable connection."""
+        conn = self.current()
+        mounts = self.desired.get(conn.name, []) if conn else []
+        off = c.connection_disabled(mounts)
+        self.act_disable_conn.setEnabled(bool(mounts))
+        self.act_disable_conn.setText("Enable connection" if off else "Disable connection")
+        self.act_disable_conn.setIcon(
+            theme_icon("media-playback-start" if off else "media-playback-pause"))
+        self.act_disable_conn.setToolTip(
+            "Turn this connection's mounts back on, with the settings they had" if off else
+            "Turn off all of this connection's mounts, keeping it and its settings")
 
     def _mark_connections(self):
         """Disabled connections are grey in the list and say so."""
@@ -1913,7 +1930,7 @@ class MainWindow(QMainWindow):
         self.btn_disable.setEnabled(m is not None and not m.server_disabled)
         self.btn_disable.setText("Enable" if m and m.disabled else "Disable")
         self.btn_disable.setToolTip(
-            "The whole connection is disabled: right-click it in the list to enable it"
+            "The whole connection is disabled: press Enable connection above"
             if m and m.server_disabled else
             "Mount it again, with the settings it had" if m and m.disabled else
             "Keep this mount and its settings, but don't mount it until you enable it")
@@ -2638,6 +2655,13 @@ class MainWindow(QMainWindow):
         if conn and m:
             self._set_disabled(conn, not m.disabled, m.dir)
 
+    def disable_connection(self):
+        """Switch the whole connection off (or on again), keeping its settings."""
+        conn = self.current()
+        if conn:
+            self._set_disabled(conn, not c.connection_disabled(
+                self.desired.get(conn.name, [])))
+
     def _set_disabled(self, conn: Connection, off: bool, mount_dir: str | None = None):
         """One mount, or (mount_dir None) the whole connection; done by Apply changes."""
         self.desired[conn.name] = c.set_disabled(self.desired.get(conn.name, []), off,
@@ -2652,17 +2676,9 @@ class MainWindow(QMainWindow):
         self.connection_menu().exec(self.conn_list.viewport().mapToGlobal(pos))
 
     def connection_menu(self) -> QMenu:
-        conn = self.current()
-        mounts = self.desired.get(conn.name, [])
-        off = c.connection_disabled(mounts)
         menu = QMenu(self)
-        for act in (self.act_edit, self.act_test):
+        for act in (self.act_edit, self.act_test, self.act_disable_conn):
             menu.addAction(act)
-        toggle = menu.addAction(
-            theme_icon("media-playback-start" if off else "media-playback-pause"),
-            "Enable connection" if off else "Disable connection",
-            lambda: self._set_disabled(conn, not off))
-        toggle.setEnabled(bool(mounts))
         menu.addSeparator()
         menu.addAction(self.act_remove_conn)
         return menu
