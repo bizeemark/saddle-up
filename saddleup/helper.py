@@ -9,7 +9,7 @@ input, and prints one JSON object on stdout: {"ok": true, ...} or {"ok": false, 
     saddle-up-helper prepare-remote       < {"name","kind","values":{...},"token"?}
                                             (SMB, WebDAV, OneDrive, Dropbox, S3, B2)
     saddle-up-helper apply                < {"name","mounts":[{"dir","remote","read_only",
-                                                               "refresh","cache"}]}
+                                                               "refresh","cache","idle"?}]}
     saddle-up-helper test NAME
     saddle-up-helper adopt-legacy         (move the NAS installer's mounts in)
     saddle-up-helper remove-connection NAME  < {"clean_parents"?,"keep"?:{dir: why}}
@@ -391,7 +391,8 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
                   refresh=c.validate_refresh(raw.get("refresh") or c.DEFAULT_REFRESH),
                   cache=c.validate_cache(raw.get("cache") or c.CACHE_MAX),
                   crypt=c.validate_crypt(raw.get("crypt") or ""),
-                  hide_crypt=bool(raw.get("hide_crypt", False)))
+                  hide_crypt=bool(raw.get("hide_crypt", False)),
+                  idle=c.validate_idle(raw.get("idle", c.IDLE_OLD)))
         if m.crypt and kind == "sftp":
             raise ValidationError("Encrypted folders work on cloud and network storage "
                                   "connections, not SSH ones.")
@@ -488,8 +489,8 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
         write_file(paths.conf(name), base + crypt_text, 0o600)
     write_file(paths.mounts_file(name), "".join(
         f"{m.dir}\t{m.remote}\t{'yes' if m.read_only else 'no'}\t{m.refresh}\t{m.cache}"
-        + (f"\t{m.crypt}\t{'hide' if m.hide_crypt else ''}".rstrip("\t")
-           if (m.crypt or m.hide_crypt) else "") + "\n"
+        + (f"\t{m.crypt}\t{'hide' if m.hide_crypt else ''}"
+           + (f"\t{m.idle}" if m.idle != c.IDLE_OLD else "")).rstrip("\t") + "\n"
         for m in wanted), 0o644)
     ms.reload()
     busy = ms.activate(kind, mode, list(zip(wanted, zip(start_units, stop_units))))

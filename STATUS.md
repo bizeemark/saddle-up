@@ -131,6 +131,16 @@ catch up on runs missed while the computer was off), the app's own SSH password 
 GNOME, and NFS via mount_nfs (not built). Open
 idea: a browsing fallback for computers without the user's own SSH login.
 
+**Unmount when idle (built 2026-12-23):** Dolphin on Fedora sometimes shows "Loading
+canceled" on a mounted folder until refreshed. The journal showed its opening the folder
+set off the automount, which was ready a second later, so it probably gives up while the
+folder mounts (not proven). Each mount now has a choice of 10, 20, 30, 60, 90 minutes or
+never (`Mount.idle`, eighth column in `.mounts`, `TimeoutIdleSec`); new mounts get never,
+existing ones keep 10. The golden files gained only `"idle": 10` in the answers. Tested in
+the sandbox and offscreen; not yet on a real Fedora, nor whether it cures Dolphin. The
+first opening after a boot or reconnect still mounts; mounting at startup would cover that
+(not built).
+
 Next:
 
 1. FreeBSD: the unchecked items above; then a port/pkg, and NFS

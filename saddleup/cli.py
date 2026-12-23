@@ -195,6 +195,7 @@ class CLI:
                 opts = ", ".join(["read-only" if m.read_only else "read/write"]
                                  + ([] if conn.is_nfs else
                                     [f"refresh {m.refresh}", f"cache {m.cache}"])
+                                 + ([c.idle_note(m)] if self.has_idle(conn) else [])
                                  + (["encrypted"] if m.crypt else [])
                                  + (["hides encrypted"] if m.hide_crypt else []))
                 say(f"    {STATUS_MARKS.get(st.state, ' ')} {m.dir:<28} ← {m.remote}"
@@ -555,9 +556,20 @@ class CLI:
                 if not yes_no("Try again?", True):
                     raise Quit() from None
 
+    def has_idle(self, conn: Connection) -> bool:
+        """Only mounts made on demand by rclone: NFS and always-on ones stay mounted."""
+        return self.b.mode() == "automount" and not conn.is_nfs
+
+    def ask_idle(self, default: int) -> int:
+        choices = ", ".join(str(i) for i in c.IDLE_CHOICES if i)
+        return int(ask_valid(f"Unmount when idle, in minutes ({choices} or never)",
+                             lambda v: str(c.validate_idle(v)), str(default or "never"),
+                             explain=form_help("mount", "Unmount when idle")))
+
     def cmd_add_mount(self, name: str, remote: str | None, local: str | None,
                       read_only: bool | None, refresh: str | None, cache: str | None,
-                      encrypted: str | None = None, hide_crypt: bool | None = None) -> None:
+                      encrypted: str | None = None, hide_crypt: bool | None = None,
+                      idle: str | None = None) -> None:
         conn = self.find(name)
         interactive = remote is None
         if interactive:
@@ -595,12 +607,16 @@ class CLI:
                                c.CACHE_MAX, explain=form_help("mount", "Cache on this computer"))
                      if interactive and not conn.is_nfs
                      else c.CACHE_MAX)
+        if idle is None:
+            idle = (self.ask_idle(c.IDLE_NEW) if interactive and self.has_idle(conn)
+                    else c.IDLE_NEW)
         if hide_crypt is None:
             hide_crypt = (not crypt and any(x.crypt for x in conn.mounts) and yes_no(
                 "Hide folders in it that have their own encrypted mount?")) \
                 if interactive else False
         new = Mount(local, remote, read_only, c.validate_refresh(refresh),
-                    c.validate_cache(cache), crypt, bool(hide_crypt and not crypt))
+                    c.validate_cache(cache), crypt, bool(hide_crypt and not crypt),
+                    c.validate_idle(idle))
         replaced = any(m.dir == local for m in conn.mounts)
         if replaced and interactive and not yes_no(f"{local} already has a mount. Replace it?"):
             return
@@ -634,16 +650,18 @@ class CLI:
         if new_local is None and interactive:
             new_local = ask_valid(f"Local folder to mount {remote} at", check_local, default)
         new_local = check_local(new_local or default)
-        new = Mount(new_local, remote, m.read_only, m.refresh, m.cache, m.crypt, m.hide_crypt)
+        new = Mount(new_local, remote, m.read_only, m.refresh, m.cache, m.crypt, m.hide_crypt,
+                    m.idle)
         secrets = {new_local: ("", "", m.dir)} if m.crypt else None
         self.apply(conn.name, conn.mounts + [new], secrets=secrets)
 
     def cmd_edit_mount(self, local: str, remote: str | None, read_only: bool | None,
                        refresh: str | None, cache: str | None,
-                       encrypted: str | None = None, hide_crypt: bool | None = None) -> None:
+                       encrypted: str | None = None, hide_crypt: bool | None = None,
+                       idle: str | None = None) -> None:
         conn, m = self.find_mount(local)
         interactive = all(v is None for v in (remote, read_only, refresh, cache, encrypted,
-                                              hide_crypt))
+                                              hide_crypt, idle))
         crypt, secret = m.crypt, None
         if interactive and conn.can_encrypt:
             crypt, secret = self.ask_crypt(conn, remote or m.remote, None, bool(m.crypt))
@@ -658,10 +676,13 @@ class CLI:
                                 m.refresh)
             cache = ask_valid("Most disk space its local cache may use", c.validate_cache,
                               m.cache)
+            if self.has_idle(conn):
+                idle = self.ask_idle(m.idle)
         new = Mount(m.dir, c.validate_remote_path(remote or m.remote),
                     m.read_only if read_only is None else read_only,
                     c.validate_refresh(refresh or m.refresh),
-                    c.validate_cache(cache or m.cache), crypt)
+                    c.validate_cache(cache or m.cache), crypt,
+                    idle=m.idle if idle is None else c.validate_idle(idle))
         if hide_crypt is None and interactive and not crypt and conn.can_encrypt:
             hide_crypt = yes_no("Hide folders in it that have their own encrypted mount?",
                                 m.hide_crypt)
@@ -1029,6 +1050,10 @@ def parser() -> argparse.ArgumentParser:
             g.add_argument("--read-write", dest="read_only", action="store_false")
         sp.add_argument("--refresh", help="how soon new remote files show up (e.g. 30s, 5m)")
         sp.add_argument("--cache", help="most local cache space (e.g. 500M, 2G)")
+        sp.add_argument("--idle", metavar="MINUTES",
+                        help="unmount after this long without use: "
+                             + ", ".join(str(i) for i in c.IDLE_CHOICES if i) + " or never "
+                             "(new mounts: never; no effect on NFS or always-on mounts)")
         sp.add_argument("--encrypted", choices=["standard", "off", ""], default=None,
                         help="the folder is rclone crypt / TrueNAS encrypted: 'standard' "
                              "(names encrypted too) or 'off' (contents only); '' turns it "
@@ -1113,10 +1138,11 @@ def main(argv: list[str] | None = None, backend: Backend | None = None) -> int:
             cli.cmd_remove(args.name, args.keep_key, args.clean_folders)
         elif cmd == "add-mount":
             cli.cmd_add_mount(args.name, args.remote, args.local, args.read_only,
-                              args.refresh, args.cache, args.encrypted, args.hide_crypt)
+                              args.refresh, args.cache, args.encrypted, args.hide_crypt,
+                              args.idle)
         elif cmd == "edit-mount":
             cli.cmd_edit_mount(args.local, args.remote, args.read_only, args.refresh,
-                               args.cache, args.encrypted, args.hide_crypt)
+                               args.cache, args.encrypted, args.hide_crypt, args.idle)
         elif cmd == "clone-mount":
             cli.cmd_clone_mount(args.local, args.remote, args.new_local)
         elif cmd == "remove-mount":

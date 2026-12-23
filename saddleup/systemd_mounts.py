@@ -61,14 +61,15 @@ TimeoutSec=20
 """
 
 
-def automount_unit_text(name: str, m: Mount, idle: str = c.IDLE_TIMEOUT) -> str:
+def automount_unit_text(name: str, m: Mount, idle: int) -> str:
+    """idle: minutes without use before it's unmounted, 0 for never."""
     return f"""[Unit]
 Description=Automount: {name} {m.remote}
 ConditionPathExists={m.dir}
 
 [Automount]
 Where={m.dir}
-TimeoutIdleSec={idle}
+TimeoutIdleSec={f'{idle}min' if idle else '0'}
 
 [Install]
 WantedBy=multi-user.target
@@ -165,14 +166,14 @@ class SystemdMounts:
             if adopted:
                 systemctl("disable", mu)        # the old unit mounted at boot by itself
             write_file(self._unit(mu), nfs_mount_unit_text(name, m, details))
-            write_file(self._unit(au), automount_unit_text(name, m, "0"))
+            write_file(self._unit(au), automount_unit_text(name, m, 0))
             return au, mu
         if mode == "automount":
             if os.path.exists(self._unit(su)):
                 systemctl("disable", "--now", su)
                 remove_file(self._unit(su))
             write_file(self._unit(mu), mount_unit_text(name, m, helper_options(flags), label))
-            write_file(self._unit(au), automount_unit_text(name, m))
+            write_file(self._unit(au), automount_unit_text(name, m, m.idle))
             return au, mu
         for unit in (au, mu):
             if os.path.exists(self._unit(unit)):

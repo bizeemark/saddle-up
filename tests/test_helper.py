@@ -183,6 +183,37 @@ class ApplyAutomountTests(HelperTestCase):
         self.assertIn(f"systemctl restart {c.automount_unit(self.notes)}", calls)
         self.assertIn("systemctl daemon-reload", calls)
 
+    def test_idle_minutes(self):
+        """Saved per mount, written to the automount, and 10 minutes when never set."""
+        dirs = [os.path.join(self.mnt, d) for d in ("old", "long", "never", "hides")]
+        res = self.apply([{"dir": dirs[0], "remote": "/a"},
+                          {"dir": dirs[1], "remote": "/b", "idle": 90},
+                          {"dir": dirs[2], "remote": "/c", "idle": 0}])
+        self.assertEqual([m["idle"] for m in res["mounts"]], [10, 90, 0])
+        for d, value in zip(dirs, ("10min", "90min", "0")):
+            unit = read(os.path.join(self.paths.systemd_dir, c.automount_unit(d)))
+            self.assertIn(f"TimeoutIdleSec={value}\n", unit)
+        lines = read(self.paths.mounts_file("laptop")).splitlines()
+        self.assertEqual(lines[0], f"{dirs[0]}\t/a\tno\t30s\t2G")      # as before the setting
+        self.assertEqual(lines[2], f"{dirs[2]}\t/c\tno\t30s\t2G\t\t\t0")
+        mounts, _ = c.read_mounts(self.paths, "laptop")
+        self.assertEqual([(m.idle, m.crypt, m.hide_crypt) for m in mounts],
+                         [(10, "", False), (90, "", False), (0, "", False)])
+        # Export files: kept, and 10 minutes in one from before the setting
+        conn = c.read_connection(self.paths, "laptop")
+        d = conn.to_dict()
+        self.assertEqual([m.idle for m in c.Connection.from_dict(d).mounts], [10, 90, 0])
+        for m in d["mounts"]:
+            del m["idle"]
+        self.assertEqual([m.idle for m in c.Connection.from_dict(d).mounts], [10, 10, 10])
+
+    def test_idle_refuses_other_values(self):
+        for bad in (45, -10, "10min", "", None, "0\nX=1"):
+            with self.assertRaises(c.ValidationError):
+                c.validate_idle(bad)
+        self.assertEqual([c.validate_idle(v) for v in ("never", "Never", "20", 60, 0)],
+                         [0, 0, 20, 60, 0])
+
     def test_dispatcher_script(self):
         self.apply([{"dir": self.home, "remote": "/home/alex"}])
         disp = self.paths.dispatcher("laptop")

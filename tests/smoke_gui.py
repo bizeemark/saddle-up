@@ -246,6 +246,7 @@ def main():
     mdlg = gui.AddMountDialog(win, backend, nconn, lambda p: None)
     wait(qapp)
     assert not mdlg.refresh.isVisibleTo(mdlg) and not mdlg.crypt.isVisibleTo(mdlg)
+    assert not mdlg.has_idle and not mdlg.idle.isVisibleTo(mdlg)
     mdlg.folders.clear()
     mdlg.close()
     # Editing: a listing that fails keeps the mount's own folder (Save mustn't make it /)
@@ -296,7 +297,17 @@ def main():
     r = kdlg.result_mount
     assert (r.remote, r.dir, r.read_only, r.refresh) == (
         "/home/alex/projects/scripts", "/var/mnt/scripts", tmpl.read_only, tmpl.refresh), r
+    # Unmount when idle: a clone keeps it, it can be changed, and new mounts start at never
+    assert kdlg.has_idle and kdlg.idle.isVisibleTo(kdlg) and r.idle == tmpl.idle == 10, r
+    assert [kdlg.idle.itemData(i) for i in range(kdlg.idle.count())] == [10, 20, 30, 60, 90, 0]
+    kdlg.idle.setCurrentIndex(kdlg.idle.findData(60))
+    kdlg._check()
+    assert kdlg.result_mount.idle == 60, kdlg.result_mount
     kdlg.close()
+    adlg = gui.AddMountDialog(win, backend, kdlg.conn, lambda p: None)
+    wait(qapp)
+    assert adlg.idle.currentData() == 0 and adlg.idle.currentText() == "Never"
+    adlg.close()
     assert win.btn_clone.text() == "Clone mount…"
 
     # Import: prefilled dialog for an exported SSH connection

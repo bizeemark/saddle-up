@@ -8,7 +8,8 @@ that script and this app manage the same connections:
     /etc/rclone/<name>.conf            rclone remote [<name>] (type sftp)
     /etc/rclone/id_ed25519_<name>      the connection's own SSH key (+ .pub)
     /etc/rclone/known_hosts_<name>     the pinned host key
-    /etc/rclone/<name>.mounts          one mount per line: dir, remote, ro, refresh (TSV)
+    /etc/rclone/<name>.mounts          one mount per line: dir, remote, ro, refresh, cache,
+                                       encryption, hide, idle minutes (TSV)
 
 Other storage types (Google Drive, SMB, WebDAV, OneDrive, Dropbox, S3, Backblaze B2; made
 by this app only) have no key or known_hosts. Their <name>.conf holds a password or
@@ -36,7 +37,11 @@ from urllib.parse import urlsplit
 
 LOCAL_BASE = "/var/mnt"
 DEFAULT_REFRESH = "30s"
-IDLE_TIMEOUT = "10min"
+# Minutes without use before an on-demand mount is unmounted; 0 = never
+IDLE_CHOICES = (10, 20, 30, 60, 90, 0)
+IDLE_OLD = 10                   # mounts saved without the setting keep what they had
+IDLE_NEW = 0                    # new mounts: a file manager can cancel its listing while
+                                # a folder mounts ("Loading canceled" in Dolphin)
 CACHE_MAX = "2G"
 CACHE_RE = re.compile(r"^[1-9][0-9]{0,4}[MG]$")
 
@@ -192,6 +197,26 @@ def validate_refresh(refresh: str) -> str:
         raise ValidationError(
             "The refresh time looks like 10s, 30s, 1m or 5m.")
     return refresh
+
+
+def validate_idle(value) -> int:
+    """Minutes before an idle mount is unmounted, 0 for never. Takes "never" too."""
+    text = str(value).strip().lower()
+    minutes = 0 if text == "never" else int(text) if re.fullmatch(r"[0-9]{1,3}", text) else -1
+    if minutes not in IDLE_CHOICES:
+        raise ValidationError("Unmount when idle is one of "
+                              + ", ".join(str(i) for i in IDLE_CHOICES if i)
+                              + " (minutes) or never.")
+    return minutes
+
+
+def idle_label(minutes: int) -> str:
+    return f"After {minutes} minutes" if minutes else "Never"
+
+
+def idle_note(m: "Mount") -> str:
+    """For a mount's list of options."""
+    return f"idle {m.idle}m" if m.idle else "stays mounted"
 
 
 def validate_cache(size: str) -> str:
@@ -891,6 +916,12 @@ FORM_HELP = {
          "the default folder from More → Preferences, /var/mnt unless you changed it; "
          "Flatpak apps can be allowed to use it)."),
         ("Read-only", "Nothing on this computer can change, add or delete files there."),
+        ("Unmount when idle", "How long a mount may go unused before it's unmounted; it "
+         "mounts again when you open it. Opening one that has to mount first takes a moment, "
+         "and Dolphin can say \"Loading canceled\" (refresh, and it's there). Never avoids "
+         "that and costs little, but if the remote goes offline, programs that look in the "
+         "folder can pause for up to half a minute. Restarting this computer unmounts it "
+         "either way."),
         ("New remote files show up within", "How long the folder list is remembered. "
          "Shorter shows files added elsewhere sooner but asks the remote more often. "
          "(Not for NFS, which asks the server itself.)"),
@@ -970,11 +1001,13 @@ class Mount:
                                     # Remote Encryption). Password and salt: root conf only
     hide_crypt: bool = False        # hide folders inside this one that have their own
                                     # encrypted mount (rclone exclude rules)
+    idle: int = IDLE_OLD            # minutes without use before it's unmounted, 0 = never
+                                    # (only where mounts are made on demand)
 
     def to_dict(self) -> dict:
         return {"dir": self.dir, "remote": self.remote, "read_only": self.read_only,
                 "refresh": self.refresh, "cache": self.cache, "crypt": self.crypt,
-                "hide_crypt": self.hide_crypt}
+                "hide_crypt": self.hide_crypt, "idle": self.idle}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Mount":
@@ -982,7 +1015,8 @@ class Mount:
                    read_only=bool(d.get("read_only", False)),
                    refresh=d.get("refresh") or DEFAULT_REFRESH,
                    cache=d.get("cache") or CACHE_MAX, crypt=d.get("crypt") or "",
-                   hide_crypt=bool(d.get("hide_crypt", False)))
+                   hide_crypt=bool(d.get("hide_crypt", False)),
+                   idle=int(d.get("idle", IDLE_OLD)))
 
 
 @dataclass
@@ -1056,7 +1090,8 @@ class Connection:
                                 refresh=validate_refresh(m.get("refresh") or DEFAULT_REFRESH),
                                 cache=validate_cache(m.get("cache") or CACHE_MAX),
                                 crypt=validate_crypt(m.get("crypt") or ""),
-                                hide_crypt=bool(m.get("hide_crypt", False))))
+                                hide_crypt=bool(m.get("hide_crypt", False)),
+                                idle=validate_idle(m.get("idle", IDLE_OLD))))
         conn = cls(name=name, kind=kind, mounts=mounts)
         if kind == "sftp":
             conn.host = validate_host(d.get("host"))
@@ -1250,7 +1285,11 @@ def read_mounts(paths: Paths, name: str) -> tuple[list[Mount], bool]:
             continue
         cache = parts[4] if len(parts) > 4 and CACHE_RE.match(parts[4]) else CACHE_MAX
         crypt = parts[5] if len(parts) > 5 and parts[5] in CRYPT_MODES else ""
-        mounts.append(Mount(dir=parts[0], remote=parts[1],
+        try:
+            idle = validate_idle(parts[7]) if len(parts) > 7 and parts[7] else IDLE_OLD
+        except ValidationError:
+            idle = IDLE_OLD
+        mounts.append(Mount(dir=parts[0], remote=parts[1], idle=idle,
                             read_only=len(parts) > 2 and parts[2] == "yes",
                             refresh=parts[3] if len(parts) > 3 and parts[3] else DEFAULT_REFRESH,
                             cache=cache, crypt=crypt,

@@ -130,12 +130,30 @@ class CLITests(CLITestCase):
         notes = os.path.join(self.mnt, "notes")
         # open 1 (projects), open 1 (notes), Enter = mount it; then local, ro, refresh, cache
         code, out = self.run_cli("add-mount", "laptop",
-                                 answers=["1", "1", "", notes, "y", "", "1g"])
+                                 answers=["1", "1", "", notes, "y", "", "1g", "45", "20"])
         self.assertEqual(code, 0, out)
         self.assertNotIn(".cache", out)
         m = c.read_connection(self.paths, "laptop").mounts[0]
-        self.assertEqual((m.dir, m.remote, m.read_only, m.cache),
-                         (notes, "/home/alex/projects/notes", True, "1G"))
+        self.assertEqual((m.dir, m.remote, m.read_only, m.cache, m.idle),
+                         (notes, "/home/alex/projects/notes", True, "1G", 20))
+        self.assertIn("one of 10, 20, 30, 60, 90 (minutes) or never", out)   # 45 was refused
+
+    def test_idle_option(self):
+        self.backend.prepare("laptop", "192.168.1.20", 22, "alex", [th.HOST_KEY])
+        first, second = (os.path.join(self.mnt, d) for d in ("one", "two"))
+        idles = lambda: [m.idle for m in c.read_connection(self.paths, "laptop").mounts]
+        self.assertEqual(self.run_cli("add-mount", "laptop", "/srv/one", first)[0], 0)
+        self.assertEqual(idles(), [0])                       # new mounts: never
+        self.assertEqual(self.run_cli("edit-mount", first, "--idle", "90")[0], 0)
+        self.assertEqual(self.run_cli("edit-mount", first, "--cache", "5G")[0], 0)
+        self.assertEqual(self.run_cli("clone-mount", first, "/srv/two", second)[0], 0)
+        self.assertEqual(idles(), [90, 90])                  # kept by other edits and clones
+        self.assertIn("idle 90m", self.run_cli("list")[1])
+        self.assertEqual(self.run_cli("edit-mount", second, "--idle", "never")[0], 0)
+        self.assertEqual(idles(), [90, 0])
+        self.assertIn("stays mounted", self.run_cli("list")[1])
+        self.assertNotEqual(self.run_cli("edit-mount", first, "--idle", "45")[0], 0)
+        self.assertEqual(idles(), [90, 0])
 
     def test_clone_mount(self):
         self.backend.prepare("laptop", "192.168.1.20", 22, "alex", [th.HOST_KEY])

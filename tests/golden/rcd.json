@@ -31,6 +31,7 @@
       "crypt": "",
       "dir": "<ROOT>/mnt/server",
       "hide_crypt": false,
+      "idle": 10,
       "read_only": false,
       "refresh": "30s",
       "remote": "/srv"
@@ -64,6 +65,7 @@
       "crypt": "",
       "dir": "<ROOT>/mnt/server",
       "hide_crypt": false,
+      "idle": 10,
       "read_only": false,
       "refresh": "5m",
       "remote": "/srv"
@@ -154,6 +156,7 @@
       "crypt": "",
       "dir": "<ROOT>/mnt/share",
       "hide_crypt": false,
+      "idle": 10,
       "read_only": false,
       "refresh": "30s",
       "remote": "/share"
@@ -163,6 +166,7 @@
       "crypt": "standard",
       "dir": "<ROOT>/mnt/vault",
       "hide_crypt": false,
+      "idle": 10,
       "read_only": false,
       "refresh": "30s",
       "remote": "/vault"
@@ -228,6 +232,7 @@
       "crypt": "",
       "dir": "<ROOT>/mnt/laptop",
       "hide_crypt": false,
+      "idle": 10,
       "read_only": false,
       "refresh": "10s",
       "remote": "/home/alex"
@@ -237,6 +242,7 @@
       "crypt": "",
       "dir": "<ROOT>/mnt/my-notes",
       "hide_crypt": false,
+      "idle": 10,
       "read_only": true,
       "refresh": "30s",
       "remote": "/home/alex/notes"
@@ -270,6 +276,7 @@
       "crypt": "",
       "dir": "<ROOT>/mnt/laptop",
       "hide_crypt": false,
+      "idle": 10,
       "read_only": false,
       "refresh": "1m",
       "remote": "/home/alex"
@@ -313,6 +320,7 @@
       "crypt": "",
       "dir": "<ROOT>/mnt/laptop",
       "hide_crypt": false,
+      "idle": 10,
       "read_only": false,
       "refresh": "1m",
       "remote": "/home/alex"

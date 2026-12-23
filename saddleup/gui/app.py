@@ -910,9 +910,17 @@ class AddMountDialog(QDialog):
         self.cache.setToolTip("Files you open are kept in a cache on this computer "
                               "(/var/cache) so they open quickly again. This is the most "
                               "space it may use.")
+        self.idle = QComboBox()
+        for minutes in c.IDLE_CHOICES:
+            self.idle.addItem(c.idle_label(minutes), minutes)
+        self.idle.setToolTip("A mount nobody uses for this long is unmounted, and mounts "
+                             "again when it's opened. Never: opening it is always quick.")
+        # Only mounts made on demand by rclone: NFS and always-on ones stay mounted
+        self.has_idle = backend.mode() == "automount" and not conn.is_nfs
         if existing:
             self.local.setText(existing.dir)
         src = existing or self.template
+        self.idle.setCurrentIndex(self.idle.findData(src.idle if src else c.IDLE_NEW))
         if src:
             self.read_only.setChecked(src.read_only)
             self.refresh.setCurrentText(src.refresh)
@@ -926,6 +934,8 @@ class AddMountDialog(QDialog):
         if not conn.is_nfs:
             form.addRow("New remote files show up within:", self.refresh)
             form.addRow("Cache on this computer up to:", self.cache)
+        if self.has_idle:
+            form.addRow("Unmount when idle:", self.idle)
 
         # Encrypted folders (TrueNAS Cloud Sync's Remote Encryption is rclone crypt)
         self.result_secret: tuple[str, str] | None = None
@@ -987,6 +997,7 @@ class AddMountDialog(QDialog):
             if not (conn.is_nfs and r[0] in ("New remote files show up within",
                                              "Cache on this computer", "Encrypted folder",
                                              "Hide encrypted folders"))
+            and (self.has_idle or r[0] != "Unmount when idle")
             and not (conn.is_ssh and r[0] in ("Encrypted folder", "Hide encrypted folders"))]))
 
         layout = QVBoxLayout(self)
@@ -1189,7 +1200,8 @@ class AddMountDialog(QDialog):
             if answer != QMessageBox.StandardButton.Yes:
                 return
         self.result_mount = Mount(local, remote, self.read_only.isChecked(), refresh, cache,
-                                  crypt, bool(self.hide_crypt.isChecked() and not crypt))
+                                  crypt, bool(self.hide_crypt.isChecked() and not crypt),
+                                  self.idle.currentData())
         if crypt and self.crypt_password.text():
             self.result_secret = (self.crypt_password.text(), self.crypt_salt.text())
         elif crypt and self.template and self.template.crypt:
@@ -1745,7 +1757,7 @@ class MainWindow(QMainWindow):
             return
         mode = ("always on: mounted at startup, reconnects by itself"
                 if self.backend.mode() == "service"
-                else "mounts when opened, unmounts after 10 idle minutes")
+                else "mounts when opened" + self.idle_text(conn))
         if conn.is_nfs:
             mode = (f"mounted by Linux when opened, stays mounted while {conn.host} can be "
                     "reached; options "
@@ -1765,6 +1777,14 @@ class MainWindow(QMainWindow):
                             + extra)
         self._fill_table()
         self.load_usage(conn)
+
+    def idle_text(self, conn: Connection) -> str:
+        """What the header says about idle mounts, when they're all set the same."""
+        idles = {m.idle for m in self.desired.get(conn.name, [])}
+        if len(idles) != 1:
+            return ""                   # differs per mount: the Options column says it
+        minutes = idles.pop()
+        return f", unmounts after {minutes} idle minutes" if minutes else ", stays mounted"
 
     # ---------------------------------------------------------- storage use
     def usage_text(self, conn: Connection) -> str:
@@ -1830,9 +1850,11 @@ class MainWindow(QMainWindow):
         selected = self.selected_mount()
         self.table.setRowCount(len(mounts))
         saved_dirs = {m.dir for m in self.saved.get(conn.name, [])} if conn else set()
+        on_demand = bool(conn and not conn.is_nfs and self.backend.mode() == "automount")
         for r, m in enumerate(mounts):
             opts = ", ".join(filter(None, ["read-only" if m.read_only else "read/write"] + (
                 [] if conn.is_nfs else [f"refresh {m.refresh}", f"cache {m.cache}"]) + [
+                                           c.idle_note(m) if on_demand else "",
                                            "encrypted" if m.crypt else "",
                                            "hides encrypted" if m.hide_crypt else ""]))
             status = self.statuses.get(m.dir)

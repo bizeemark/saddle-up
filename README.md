@@ -239,10 +239,22 @@ under `/var` (such as `/var/data/backups`) or your home folder.
 
 Both settings are kept in `~/.config/saddle-up/settings.json`.
 
+### Unmounting when idle
+
+Each mount has an **Unmount when idle** choice (**Edit mount…**): after 10, 20, 30, 60 or
+90 minutes without use, or never. It mounts again when you open it. New mounts start at
+**Never**; mounts made before this setting keep their 10 minutes until you change them.
+Opening a folder that has to mount first takes a moment, and Dolphin can answer "Loading
+canceled" (refresh, and it's there), so pick Never for folders you use a lot. The first
+opening after a restart still has to mount. With Never, programs that look in the folder
+can pause for up to half a minute when the remote is offline. NFS mounts, and all mounts on
+Atomic Fedora and FreeBSD, always stay mounted, so they don't have the setting. In a
+terminal: `saddle-up-cli edit-mount /var/mnt/projects --idle never`.
+
 ### Cloning a mount
 
 Select a mount and click **Clone mount…** (or right-click it). The mount dialog opens with
-the same settings (read-only, refresh, cache, encryption) and starts in the mount's parent
+the same settings (read-only, refresh, cache, idle time, encryption) and starts in the mount's parent
 folder with its folder selected, so you just pick the sibling you want, e.g. `movies5`
 next to `movies4`; the local folder follows the pick (`/var/mnt/movies5`). Change anything,
 then **Mount this folder** and **Apply changes**. A clone of an encrypted mount uses the
@@ -506,7 +518,8 @@ Files per connection match the terminal installer: `/etc/rclone/<name>.conf`,
 mount folder. Every other type has `<name>.conf` (root-only, holds the password or
 sign-in) and a public `<name>.info` instead of the key and known_hosts files.
 `<name>.mounts` has one line per mount: local folder, remote folder, read-only, refresh,
-cache size (tab-separated).
+cache size, encryption, hide encrypted, idle minutes (tab-separated; the last three only
+when set).
 
 ## Development
 
