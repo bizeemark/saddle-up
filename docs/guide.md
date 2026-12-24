@@ -103,7 +103,7 @@ deletes both. Revoke it on Google's side at <https://myaccount.google.com/connec
 rclone): give the server address (IPv6 with or without brackets) and the NFS options.
 The default is `vers=4.2,hard,timeo=600,retrans=2,nconnect=8,rsize=131072,wsize=131072`
 (`proto=tcp6` is added for IPv6 addresses); Saddle Up adds `_netdev`, `ro` and the systemd
-parts itself. On Fedora, each mount is a plain `.mount` + `.automount` unit (on Atomic Fedora too)
+parts itself. On Linux, each mount is a plain `.mount` + `.automount` unit (on Atomic Fedora too)
 that mounts when opened and stays mounted. The network check mounts the shares while the
 server answers on port 2049 and force-unmounts them when it doesn't, so a `hard` mount to
 a server that's gone doesn't freeze file managers. **Browse** lists the server's exports
@@ -121,7 +121,7 @@ press its **?** for what it does; **What do these mean?** explains them all.
 Each share is an rc.d service, mounted at startup with FreeBSD's `mount_nfs`. The service
 checks every 10 seconds that the server answers on port 2049. After three misses in a row
 (about half a minute) it unmounts the share by force, so programs that look in the folder
-don't stay frozen, and mounts it again when the server is back. As on Fedora, anything
+don't stay frozen, and mounts it again when the server is back. As on Linux, anything
 still being written when the server disappears can be lost.
 
 - **Options** are kept in Linux's words, so exports and backups work on both systems, and
@@ -132,7 +132,7 @@ still being written when the server disappears can be lost.
   FreeBSD machines with the same one can disturb each other's mounts. To give a clone its
   own, as root: `uuidgen > /etc/hostid`, then restart.
 
-**Moving existing NFS mounts in (Fedora):** if this computer already has NFS shares set up as
+**Moving existing NFS mounts in (Linux):** if this computer already has NFS shares set up as
 systemd `.mount` units in `/etc/systemd/system`, a blue banner offers **Move them in…**. That
 makes one NFS connection per server, with the same folders and read-only settings and the
 most common options. Nothing of theirs is touched until then. In a terminal:

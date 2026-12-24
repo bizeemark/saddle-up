@@ -2246,7 +2246,7 @@ class MainWindow(QMainWindow):
         def done(result):
             if result.get("nfs_utils") is False:
                 show_error(self, "This computer has no NFS tools (mount.nfs). Install the "
-                           "nfs-utils package, then Apply.", "NFS")
+                           f"{c.nfs_package()} package, then Apply.", "NFS")
             if result.get("signed_in") is False and v["kind"] == "nfs":
                 self.reload(select=name)
                 show_error(self, f"The connection was saved, but nothing answers on "

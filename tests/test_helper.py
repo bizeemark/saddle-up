@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.dirname(HERE)
@@ -1227,6 +1228,31 @@ if __name__ == "__main__":
 SCRIPT_OPTS = ("_netdev,noatime,vers=4.2,hard,timeo=600,retrans=2,proto=tcp6,nconnect=8,"
                "rsize=131072,wsize=131072,x-systemd.automount,x-systemd.mount-timeout=10,"
                "x-systemd.idle-timeout=0")
+
+
+class DebianTests(HelperTestCase):
+    def test_ensure_deps_uses_apt(self):
+        with open(os.path.join(self.root, "etc/debian_version"), "w") as f:
+            f.write("13.2\n")
+        os.remove(os.path.join(self.stubs, "rclone"))
+        # Only the stand-ins and the few tools they need: no real rclone or apt-get
+        for tool in ("env", "bash"):
+            os.symlink(shutil.which(tool), os.path.join(self.stubs, tool))
+        with open(os.path.join(self.stubs, "apt-get"), "w") as f:
+            f.write('#!/bin/bash\necho "apt-get $* [$DEBIAN_FRONTEND]" >> "$SADDLEUP_ROOT/calls.log"\n')
+        os.chmod(os.path.join(self.stubs, "apt-get"), 0o755)
+        res = self.helper("ensure-deps", env=dict(self.env, PATH=self.stubs))
+        if res.get("rclone"):
+            self.skipTest("a real rclone is installed")
+        self.assertEqual(res.get("installed"), ["rclone", "fuse3"], res)
+        self.assertEqual(self.calls().splitlines(), [
+            "apt-get update -q []", "apt-get install -y rclone fuse3 [noninteractive]"])
+
+    def test_nfs_package_name(self):
+        with unittest.mock.patch.dict(os.environ, {"SADDLEUP_ROOT": self.root}):
+            self.assertEqual(c.nfs_package(), "nfs-utils")
+            open(os.path.join(self.root, "etc/debian_version"), "w").close()
+            self.assertEqual(c.nfs_package(), "nfs-common")
 
 
 class SmbIdleTests(HelperTestCase):

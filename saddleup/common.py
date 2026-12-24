@@ -105,6 +105,16 @@ def system() -> str:
     return "freebsd" if sys.platform.startswith("freebsd") else "linux"
 
 
+def is_debian() -> bool:
+    """Debian, Ubuntu and what's built on them: apt, and other package names."""
+    return system() == "linux" and os.path.exists(_root_prefix() + "/etc/debian_version")
+
+
+def nfs_package() -> str:
+    """The package with mount.nfs and showmount."""
+    return "nfs-common" if is_debian() else "nfs-utils"
+
+
 def _root_prefix() -> str:
     """Test hook: SADDLEUP_ROOT relocates every system path, but never for root."""
     prefix = os.environ.get("SADDLEUP_ROOT", "")

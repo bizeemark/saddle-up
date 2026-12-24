@@ -726,13 +726,15 @@ def cmd_ensure_deps() -> dict:
         if c.system() == "freebsd":
             # FUSE is in the base system: the fusefs module, which the rc.d scripts load
             cmd, packages = ["pkg", "install", "-y", "rclone"], ["rclone"]
+        elif c.is_debian():
+            run(["apt-get", "update", "-q"], timeout=300)     # a new install has no lists yet
+            cmd = ["env", "DEBIAN_FRONTEND=noninteractive",
+                   "apt-get", "install", "-y", "rclone", "fuse3"]
         elif paths.mode() == "service":
             cmd = ["rpm-ostree", "install", "-y", "--idempotent", "--apply-live",
                    "rclone", "fuse3"]
         elif shutil.which("dnf"):
             cmd = ["dnf", "install", "-y", "rclone", "fuse3"]
-        elif shutil.which("apt-get"):
-            cmd = ["apt-get", "install", "-y", "rclone", "fuse3"]
         else:
             raise HelperError("Install rclone and fuse3 with your package manager first.")
         out = run(cmd, timeout=900)

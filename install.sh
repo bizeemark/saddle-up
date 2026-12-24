@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Installs Saddle Up on Fedora (regular or Atomic/Kinoite) or FreeBSD.
+# Installs Saddle Up on Fedora (regular or Atomic/Kinoite), Debian, Ubuntu or FreeBSD.
 #
 #   sudo bash install.sh
 #   sudo bash install.sh --cli-only     # no desktop: just saddle-up-cli, no PySide6
@@ -24,6 +24,8 @@ log_err()   { echo -e "\e[31m[ERROR]\e[0m $1"; }
 CLI_ONLY=no
 [[ "${1:-}" == "--cli-only" ]] && CLI_ONLY=yes
 OS="$(uname -s)"
+# Debian, Ubuntu and what's built on them (Mint, ...)
+[[ "$OS" == Linux && -e /etc/debian_version ]] && OS=Debian
 
 # The RPM (Fedora COPR) puts the app in /usr; a second copy in /usr/local would shadow it
 if command -v rpm >/dev/null && rpm -q saddle-up-cli >/dev/null 2>&1; then
@@ -54,6 +56,26 @@ if [[ "$OS" == FreeBSD ]]; then
     command -v rclone >/dev/null || NEED+=(rclone)
     command -v sudo >/dev/null || NEED+=(sudo)
     command -v gpg >/dev/null || NEED+=(gnupg)
+elif [[ "$OS" == Debian ]]; then
+    if [[ "$CLI_ONLY" == no ]]; then
+        # PySide6 is split up here, one package per Qt module
+        python3 -c 'from PySide6 import QtCore, QtGui, QtWidgets' 2>/dev/null \
+            || NEED+=(python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtwidgets)
+        # Icons, Wayland windows, and GNOME's own file picker
+        for p in qt6-svg-plugins qt6-wayland qt6-xdgdesktopportal-platformtheme; do
+            dpkg -s "$p" >/dev/null 2>&1 || NEED+=("$p")
+        done
+        command -v pkexec >/dev/null || NEED+=(pkexec)
+        # SSH password prompts on Plasma; elsewhere the app uses its own window
+        if command -v plasmashell >/dev/null && ! command -v ksshaskpass >/dev/null; then
+            NEED+=(ksshaskpass)
+        fi
+    fi
+    command -v rclone >/dev/null || NEED+=(rclone)
+    command -v fusermount3 >/dev/null || NEED+=(fuse3)
+    command -v sudo >/dev/null || NEED+=(sudo)
+    command -v ssh >/dev/null || NEED+=(openssh-client)
+    command -v gpg >/dev/null || NEED+=(gnupg)
 else
     if [[ "$CLI_ONLY" == no ]]; then
         python3 -c 'import PySide6' 2>/dev/null || NEED+=(python3-pyside6)
@@ -68,6 +90,15 @@ if [[ ${#NEED[@]} -gt 0 ]]; then
     log_info "Installing: ${NEED[*]}"
     if [[ "$OS" == FreeBSD ]]; then
         pkg install -y "${NEED[@]}"
+    elif [[ "$OS" == Debian ]]; then
+        apt-get update -q || log_warn "Couldn't refresh the package lists; trying anyway"
+        if [[ " ${NEED[*]} " == *" python3-pyside6.qtwidgets "* ]] \
+                && ! apt-cache show python3-pyside6.qtwidgets >/dev/null 2>&1; then
+            log_err "This release has no PySide6 packages, which the window needs (Debian 13 and"
+            log_err "Ubuntu 26.04 do). The terminal version works: sudo bash install.sh --cli-only"
+            exit 1
+        fi
+        DEBIAN_FRONTEND=noninteractive apt-get install -y "${NEED[@]}"
     elif [[ -e /run/ostree-booted ]]; then
         # --apply-live makes the packages usable now, without a reboot
         rpm-ostree install -y --idempotent --apply-live "${NEED[@]}"
@@ -79,7 +110,7 @@ if [[ ${#NEED[@]} -gt 0 ]]; then
     fi
 fi
 if [[ "$CLI_ONLY" == no ]]; then
-    python3 -c 'import PySide6' || { log_err "PySide6 still can't be imported."; exit 1; }
+    python3 -c 'from PySide6 import QtCore, QtGui, QtWidgets' || { log_err "PySide6 still can't be imported."; exit 1; }
 fi
 log_succ "Dependencies are in place"
 
@@ -154,7 +185,7 @@ fi
 # =========================
 # SYSTEM SETUP
 # =========================
-# Regular Fedora mounts through the mount.rclone helper (read-only /usr on Atomic,
+# Regular Fedora, Debian and Ubuntu mount through the mount.rclone helper (read-only /usr on Atomic,
 # where the app uses one service per mount instead)
 if [[ "$OS" != FreeBSD && ! -e /run/ostree-booted && ! -e /usr/sbin/mount.rclone ]]; then
     ln -s "$(command -v rclone)" /usr/sbin/mount.rclone

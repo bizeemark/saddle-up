@@ -1,7 +1,7 @@
 # Saddle Up
 
-**Network drives that show up as ordinary folders**, on KDE Plasma and GNOME, for Fedora and
-FreeBSD.
+**Network drives that show up as ordinary folders**, on KDE Plasma and GNOME, for Fedora,
+Debian, Ubuntu and FreeBSD.
 
 Pick a folder on another computer, a NAS or a cloud account, choose where it should appear,
 and Saddle Up keeps it mounted for you. There's a terminal version too, `saddle-up-cli`.
@@ -58,6 +58,38 @@ sudo rpm-ostree install --apply-live saddle-up
 
 Updates arrive with the system updates.
 
+### Debian and Ubuntu
+
+Needs Debian 13 or Ubuntu 26.04, or newer. Older releases get only the
+[terminal version](#other-ways).
+
+1. Install git. On Debian, your account must be allowed to use `sudo` (if it isn't, run
+   `/usr/sbin/adduser yourname sudo` as root, then restart).
+
+   ```bash
+   sudo apt install git
+   ```
+
+2. Download Saddle Up and keep the folder:
+
+   ```bash
+   git clone https://github.com/bizeemark/saddle-up.git ~/saddle-up
+   ```
+
+3. Install it:
+
+   ```bash
+   cd ~/saddle-up && sudo bash install.sh
+   ```
+
+To update later:
+
+```bash
+cd ~/saddle-up && git pull && sudo bash install.sh
+```
+
+NFS shares also need `sudo apt install nfs-common`.
+
 ### FreeBSD
 
 Works with KDE Plasma and GNOME.
@@ -87,11 +119,14 @@ To update later:
 cd ~/saddle-up && git pull && sudo bash install.sh
 ```
 
+<a name="other-ways"></a>
+
 <details>
 <summary><b>Other ways to install</b>: without a desktop, or from source on Fedora</summary>
 
 **Without a desktop** (just `saddle-up-cli`): on Fedora, install the package `saddle-up-cli`
-instead of `saddle-up`. On FreeBSD, add `--cli-only` after `install.sh`, for updates too.
+instead of `saddle-up`. On Debian, Ubuntu and FreeBSD, add `--cli-only` after `install.sh`,
+for updates too.
 
 **From source on Fedora:** follow steps 2 and 3 for FreeBSD. The installer won't run while
 the package is installed. To switch from source to the package, run
@@ -128,7 +163,7 @@ sudo dnf remove --no-autoremove saddle-up saddle-up-cli
 sudo rpm-ostree uninstall saddle-up --install rclone
 ```
 
-**FreeBSD, or from source:**
+**Debian, Ubuntu, FreeBSD, or from source:**
 
 ```bash
 cd ~/saddle-up && sudo bash uninstall.sh

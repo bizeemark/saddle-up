@@ -245,6 +245,17 @@ dead connections itself. Existing SMB mounts need an Apply to get it. That share
 been refusing the VM's address on the TrueNAS. Confirmed on the Plasma VM (reported by the
 user 2026-12-24): the TrueNAS SMB share works on FreeBSD.
 
+**Debian and Ubuntu (built 2026-12-24, not yet installed on a real system):** `install.sh` and
+the helper's `ensure-deps` use apt when `/etc/debian_version` exists; messages name
+`nfs-common`. The mounts are the same systemd units as on Fedora. The window needs PySide6
+packages: Debian 13 and Ubuntu 26.04 have them, Debian 12 and Ubuntu 24.04 don't
+(`--cli-only` there). Checked on an Ubuntu 26.04 dev machine without installing anything: the
+window's modules load with Ubuntu's PySide6 6.10; Debian/Ubuntu's rclone 1.60.1 accepts our
+mount options, mounts, reads and writes, and works over SMB to Samba 4.23, also after a
+pause. To test on a VM: a full install, SSH/NFS/SMB mounts, a reboot, losing the network,
+backups, GNOME's file picker, uninstall, and Google Drive sign-in with rclone 1.60. Later, if
+wanted: a .deb with an apt repository.
+
 Next:
 
 1. FreeBSD: the unchecked items above; then a port/pkg, if wanted.

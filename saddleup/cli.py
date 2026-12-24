@@ -424,7 +424,8 @@ class CLI:
             self.ensure_rclone()
         result = self.b.prepare_remote(name, kind, values, token)
         if result.get("nfs_utils") is False:
-            warn("This computer has no NFS tools (mount.nfs): install nfs-utils.")
+            warn("This computer has no NFS tools (mount.nfs): install "
+                 f"{c.nfs_package()}.")
         if kind == "nfs" and result.get("signed_in") is False:
             warn(f"Saved, but nothing answers on {values.get('host')} port 2049 right now; "
                  "its mounts start once it does.")

@@ -411,7 +411,7 @@ class Backend:
             out = subprocess.run(["showmount", "-e", *quiet, host],
                                  capture_output=True, text=True, timeout=20)
         except FileNotFoundError:
-            raise BackendError("showmount isn't installed (it comes with nfs-utils), so "
+            raise BackendError(f"showmount isn't installed (it comes with {c.nfs_package()}), so "
                                "type the folder path, e.g. /mnt/pool/share.") from None
         except subprocess.TimeoutExpired:
             raise BackendError(f"{host} didn't answer for its share list.") from None

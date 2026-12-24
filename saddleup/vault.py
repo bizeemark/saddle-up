@@ -33,7 +33,8 @@ SECRET_BEGIN = "-----BEGIN PGP PRIVATE KEY BLOCK-----"
 MESSAGE_BEGIN = "-----BEGIN PGP MESSAGE-----"
 
 NO_GPG = ("GnuPG (gpg) isn't installed, and it locks the secrets in backups. Install it "
-          "(Fedora: sudo dnf install gnupg2; FreeBSD: pkg install gnupg).")
+          "(Fedora: sudo dnf install gnupg2; Debian and Ubuntu: sudo apt install "
+          "gnupg; FreeBSD: pkg install gnupg).")
 
 
 class WrongPasscode(ValidationError):
