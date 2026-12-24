@@ -252,15 +252,15 @@ packages: Debian 13 and Ubuntu 26.04 have them, Debian 12 and Ubuntu 24.04 don't
 (`--cli-only` there). Checked on an Ubuntu 26.04 dev machine without installing anything: the
 window's modules load with Ubuntu's PySide6 6.10; Debian/Ubuntu's rclone 1.60.1 accepts our
 mount options, mounts, reads and writes, and works over SMB to Samba 4.23, also after a
-pause. To test on a VM: a full install, SSH/NFS/SMB mounts, a reboot, losing the network,
+pause. Still to test on a VM: SSH mounts, a reboot, losing the network,
 backups, GNOME's file picker, uninstall, and Google Drive sign-in with rclone 1.60. Later, if
 wanted: a .deb with an apt repository.
 - On the VM: NFS works (user). SMB failed with `fusermount: mount failed: Permission denied`:
   Ubuntu's AppArmor profile `/etc/apparmor.d/fusermount3` allows FUSE mounts only in /mnt,
   /media, /tmp and home folders. `SystemdMounts.allow_fuse` now adds rules for exactly our
   rclone mount folders to `/etc/apparmor.d/local/fusermount3` and reloads the profile (on
-  apply, remove, and `fix-permissions`, which install.sh runs). The rules compile with
-  Ubuntu's parser; to confirm on the VM: the SMB mount works after an update.
+  apply, remove, and `fix-permissions`, which install.sh runs). Confirmed on
+  the VM (reported by the user 2026-12-24): the SMB mount works after the update.
 - Add mount: a local folder ending in `/` now means "inside here": the remote folder's name
   is added and follows the selection.
 
