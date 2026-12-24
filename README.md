@@ -2,11 +2,21 @@
 
 *network drive mount manager*
 
-A desktop app for KDE Plasma and GNOME (and a terminal version, `saddle-up-cli`) for mounting folders with
-rclone: from other machines (another PC, a NAS, anything you can SSH into) over SFTP, from
-**SMB shares** and **WebDAV / Nextcloud**, and from **Google Drive**, **OneDrive**,
-**Dropbox**, **S3-compatible** storage and **Backblaze B2**. For SSH it does what
-`scripts/installer-rclone-sftp-mount.sh` does, in a window:
+A desktop app for KDE Plasma and GNOME, on Fedora and FreeBSD, that makes folders on other
+machines and storage services show up as ordinary folders on your computer. There's also a
+terminal version, `saddle-up-cli`. It mounts:
+
+- **SSH / SFTP:** another PC, a NAS, anything you can SSH into
+- **SMB**, **WebDAV / Nextcloud** and **NFS** shares (NFS on Fedora only)
+- **Google Drive**, **OneDrive**, **Dropbox**, **S3-compatible** storage and **Backblaze B2**
+
+NFS uses Linux's own client; everything else uses [rclone](https://rclone.org).
+
+**[Install it](#install)** · [Using it](#using-it) · [Terminal version](#in-a-terminal-saddle-up-cli)
+
+![Main window](docs/screenshots/main-window.png)
+
+## What it does
 
 - **Connections:** one per remote machine, each with its own SSH key, set up once. Or a
   storage account (a Google Drive with My Drive, Shared with me or a shared drive; an SMB
@@ -17,19 +27,15 @@ rclone: from other machines (another PC, a NAS, anything you can SSH into) over 
 - **Live status** for every mount, **Mount now / Unmount** buttons and the **log** for each,
   how full the storage is, and **Test**, which checks the connection and every mount's
   folder with the mounts' own key, password or sign-in.
-- **Per mount:** read-only, how soon new files show up, and how much disk its local cache
-  may use (**Edit mount…** changes them later).
+- **Per mount:** read-only, how soon new files show up, how much disk its local cache may
+  use, and on regular Fedora whether it mounts at startup and unmounts when idle (**Edit
+  mount…** changes them later). Clone a mount, or disable one (or a whole connection) and
+  keep its settings.
+- **Encrypted folders:** opens rclone crypt folders, such as TrueNAS Cloud Sync backups.
 - **More menu:** export and import connections (to set up another computer), scheduled
-  backups and restore, let Flatpak apps use the mounts, and move the NAS installer's
-  mounts in.
-- The same Wi-Fi-safe behaviour as the script: mounts start when opened, give up quickly
-  when the remote is unreachable, and switch off when you leave the network, so the file
-  manager (Dolphin, Files) doesn't hang.
-
-![Main window](docs/screenshots/main-window.png)
-
-The app and the terminal installer use the same files, so a connection made with one can
-be changed with the other.
+  backups and restore, and let Flatpak apps use the mounts.
+- **Wi-Fi-safe on Fedora:** mounts give up quickly when the remote is unreachable and
+  switch off when you leave the network, so the file manager (Dolphin, Files) doesn't hang.
 
 ## Desktops: KDE Plasma and GNOME
 
@@ -40,104 +46,132 @@ Saddle Up is a Qt app, made on KDE Plasma, and works the same on GNOME:
   on Plasma; it can keep the password in KWallet).
 - **GNOME:** it uses GNOME's file picker (through xdg-desktop-portal), finds its icons in
   GNOME's Adwaita theme (the plain ones, drawn in the text colour, so they show in dark
-  mode too), and asks
-  for SSH passwords in its own small window, since GNOME has no askpass program. It follows GNOME's light or
-  dark setting. It still
-  looks like a Qt app rather than a GTK one.
+  mode too), and asks for SSH passwords in its own small window, since GNOME has no
+  askpass program. It follows GNOME's light or dark setting. It still looks like a Qt app
+  rather than a GTK one.
 - **Both:** mounting and unmounting ask for your password through the desktop's own polkit
-  prompt, and Discover or GNOME Software lists the app and offers its updates.
+  prompt. On Fedora, Discover or GNOME Software lists the app and offers its updates.
 
 Other desktops should work too (the app's own password window covers SSH), but haven't
 been tried. Setting `QT_QPA_PLATFORMTHEME` yourself overrides the GNOME file-picker choice.
 
-## Install from COPR (Fedora; updates through Discover or GNOME Software)
+## Install
 
-Saddle Up is packaged in the Fedora COPR repository `bizeemark/saddle-up`. Every push to
-`master` builds a new package, and Discover, GNOME Software or `dnf upgrade` offers it like
-any other update.
+| Your system | How | Updates |
+| --- | --- | --- |
+| [Fedora](#fedora) (Workstation, KDE) | package from COPR | Discover, GNOME Software or `dnf` |
+| [Atomic Fedora](#atomic-fedora-kinoite-silverblue) (Kinoite, Silverblue) | package from COPR | with the system updates |
+| [FreeBSD](#freebsd) | from source | `git pull`, then the installer again |
 
-Regular Fedora:
+Each one installs the desktop app **and** `saddle-up-cli`. For a machine with no desktop, see
+[Terminal version only](#terminal-version-only). Other Linux distributions haven't been
+tried, and the installer can only fetch packages on Fedora and FreeBSD.
+
+<a name="install-from-copr-fedora-updates-through-discover"></a>
+
+### Fedora
+
+1. Add the COPR repository `bizeemark/saddle-up` (answer `y` when it asks):
+
+   ```bash
+   sudo dnf copr enable bizeemark/saddle-up
+   ```
+
+2. Install the app. This brings in everything it needs, including rclone:
+
+   ```bash
+   sudo dnf install saddle-up
+   ```
+
+3. Open **Saddle Up!** from the app menu, or run `saddle-up`. Then see [Using it](#using-it).
+
+Every push to `master` builds a new package, and Discover, GNOME Software or
+`sudo dnf upgrade` offers it like any other update.
+
+### Atomic Fedora (Kinoite, Silverblue)
+
+1. Add the repository file:
+
+   ```bash
+   sudo curl -fLo /etc/yum.repos.d/saddle-up.repo "https://copr.fedorainfracloud.org/coprs/bizeemark/saddle-up/repo/fedora-$(rpm -E %fedora)/bizeemark-saddle-up-fedora-$(rpm -E %fedora).repo"
+   ```
+
+2. Layer the package. `--apply-live` makes it usable without a reboot:
+
+   ```bash
+   sudo rpm-ostree install --apply-live saddle-up
+   ```
+
+3. Open **Saddle Up!** from the app menu, or run `saddle-up`.
+
+Its updates come with the system updates in Discover or GNOME Software. rclone mounts are
+always-on services here instead of mounting when opened, because Atomic's `/usr` is
+read-only.
+
+### FreeBSD
+
+Newer than the Fedora version, and tested on FreeBSD 15.2 with KDE Plasma and GNOME (both
+on X11). You need a working desktop first. NFS connections aren't supported on FreeBSD yet.
+
+1. As root (`su -`), install what the installer needs:
+
+   ```bash
+   pkg install -y git bash sudo
+   ```
+
+   Your own account also has to be allowed to use `sudo`, if it isn't yet: run `visudo` and
+   add a line `yourname ALL=(ALL:ALL) ALL`.
+
+2. As yourself, download Saddle Up. Keep the folder, since updating and uninstalling use it:
+
+   ```bash
+   git clone https://github.com/bizeemark/saddle-up.git ~/saddle-up
+   ```
+
+3. Install the app. It fetches any missing packages (Python, PySide6, polkit, rclone, GnuPG):
+
+   ```bash
+   cd ~/saddle-up && sudo bash install.sh
+   ```
+
+4. Open **Saddle Up!** from the app menu, or run `saddle-up`.
+
+To update, run this and reopen the app:
 
 ```bash
-sudo dnf copr enable bizeemark/saddle-up
+cd ~/saddle-up && git pull && sudo bash install.sh
+```
+
+Mounts are always-on rc.d services (`/usr/local/etc/rc.d/saddleup_*`), started at boot and
+restarted if rclone stops.
+
+### Terminal version only
+
+For a server or any machine without a desktop: no window, no PySide6, no menu entry.
+
+- **Fedora:** the same steps, with `saddle-up-cli` as the package name instead of `saddle-up`.
+- **FreeBSD:** the same steps, with `sudo bash install.sh --cli-only`, for updates too.
+
+Then run `saddle-up-cli` for menus; see [In a terminal](#in-a-terminal-saddle-up-cli).
+
+### Fedora from source
+
+Only needed to try changes of your own; it works on regular and Atomic Fedora:
+
+```bash
+git clone https://github.com/bizeemark/saddle-up.git ~/saddle-up
 ```
 
 ```bash
-sudo dnf install saddle-up
+cd ~/saddle-up && sudo bash install.sh
 ```
 
-On a machine with no desktop, install `saddle-up-cli` instead (no PySide6, no menu entry).
+It installs any missing packages, copies the app to `/usr/local/libexec/saddle-up` and adds
+it to the app menu. Update it with `git pull` and `sudo bash install.sh` again.
 
-Atomic Fedora (Kinoite, Silverblue): add the repo file, then layer the package:
-
-```bash
-sudo curl -fLo /etc/yum.repos.d/saddle-up.repo "https://copr.fedorainfracloud.org/coprs/bizeemark/saddle-up/repo/fedora-$(rpm -E %fedora)/bizeemark-saddle-up-fedora-$(rpm -E %fedora).repo"
-```
-
-```bash
-sudo rpm-ostree install --apply-live saddle-up
-```
-
-After that its updates come with the system updates in Discover or GNOME Software.
-
-**Moving from an `install.sh` install:** run `sudo bash uninstall.sh` from the old folder
-first (connections and mounts stay), then install the package. `install.sh` refuses to
-run once the package is installed, so the two never shadow each other.
-
-## Install from source
-
-```bash
-git clone https://github.com/bizeemark/saddle-up && cd saddle-up
-```
-
-Later updates: `git pull`, then `sudo bash install.sh` again.
-
-### From source: regular Fedora
-
-From this folder:
-
-```bash
-sudo bash install.sh
-```
-
-It installs any missing packages (`python3-pyside6`, `rclone`, `fuse3`), copies the app to
-`/usr/local/libexec/saddle-up`, and adds **Saddle Up** to the app
-menu. You can also start it from a terminal with `saddle-up`.
-
-On a machine with no desktop, `sudo bash install.sh --cli-only` installs just
-`saddle-up-cli` (no PySide6, no menu entry).
-
-### From source: Atomic Fedora (Kinoite, Silverblue)
-
-The same command works:
-
-```bash
-sudo bash install.sh
-```
-
-On Atomic, packages are added with `rpm-ostree --apply-live`, so there's no reboot. The
-app notices Atomic and uses one always-on service per mount instead of on-demand mounting,
-because Atomic's `/usr` is read-only.
-
-### From source: FreeBSD (early, being tested)
-
-Mounts are always-on rc.d services (`/usr/local/etc/rc.d/saddleup_*`), started at boot
-and restarted if rclone stops; NFS connections aren't supported on FreeBSD yet.
-
-```bash
-pkg install -y git bash
-```
-
-```bash
-git clone https://github.com/bizeemark/saddle-up.git && cd saddle-up
-```
-
-```bash
-sudo bash install.sh --cli-only
-```
-
-Leave out `--cli-only` on a desktop to get the window too (it installs PySide6 and
-polkit). Then `saddle-up-cli` (menus) or `saddle-up`.
+`install.sh` refuses to run while the package is installed, so the two never shadow each
+other. To move from source to the package, run `sudo bash uninstall.sh` from the folder
+first (connections and mounts stay), then install the package.
 
 ## Using it
 
@@ -342,7 +376,7 @@ boot-time enable is undone), and the script's `99-nfs-automount` dispatcher is r
 once no outside NFS units are left. Until then nothing of theirs is touched. In a
 terminal: `saddle-up-cli adopt [--nfs-name nas]`. Don't rerun the NFS script afterwards.
 
-### Moving the NAS installer's mounts in (the laptop)
+### Moving the NAS installer's mounts in
 
 If the old NAS installer's mounts are found, a blue banner offers **Move them in…**. That
 turns them into an ordinary `fileserver` connection (same SSH key, so TrueNAS needs no
@@ -362,8 +396,9 @@ sign-ins are asked for again), then lists its mounts for you to apply.
 **More → Backups…** saves the configuration on a schedule: pick a folder, how often (every
 6 or 12 hours, day, week or month) and how many backups to keep. **Back up now** makes
 one at once, and the window shows the last backup (or why it failed). A root timer runs
-the backups (`saddle-up-backup.timer`; a cron entry on FreeBSD), so they happen without
-the app and catch up after the computer was off. Each file is named after the computer
+the backups (`saddle-up-backup.timer`), so they happen without the app and catch up after
+the computer was off. FreeBSD uses a cron entry instead, which skips backups that were due
+while the computer was off. Each file is named after the computer
 (`saddle-up-backup-<computer>-<date>-<time>.json`), and only that computer's oldest
 backups are deleted, so several computers can share one folder.
 
@@ -400,7 +435,7 @@ back. The option only shows when Flatpak is installed, so not on FreeBSD.
 
 ### In a terminal: saddle-up-cli
 
-`saddle-up-cli` with no arguments shows menus, like the original script. With a command
+`saddle-up-cli` with no arguments shows menus. With a command
 it does one thing, for scripts and SSH sessions (`saddle-up-cli --help` lists them):
 
 ```bash
@@ -443,93 +478,18 @@ Everything else is ordinary files with real paths, so Flatpak apps can open them
 they have access to `/var/mnt`.
 
 The sign-in is kept in `/etc/rclone/<name>.conf` (root-only, used by the mounts) and in
-`~/.config/saddle-up/drive/<name>.conf` (yours, used to browse). Removing the connection
+`~/.config/saddle-up/remotes/<name>.conf` (yours, used to browse). Removing the connection
 deletes both. Revoke it on Google's side at <https://myaccount.google.com/connections>.
 
 ### "Settings are readable by root only"
 
 The app keeps the non-secret connection files (`/etc/rclone/*.conf`, `*.mounts`,
 `known_hosts_*`) readable by everyone, so it can show them without asking for your
-password. Private keys and Google sign-ins stay root-only. The terminal installer makes everything root-only,
-so after you use it the app shows a yellow bar: click **Unlock** to fix it.
+password. Private keys and sign-ins stay root-only. The older
+`installer-rclone-sftp-mount.sh` script, which uses the same files, makes everything
+root-only, so after you use it the app shows a yellow bar: click **Unlock** to fix it.
 
-## Testing checklist for the laptop
-
-The app was built and tested on the dev VM, which can't reach the laptop or the desktop. These need
-checking on real Fedora:
-
-1. `sudo bash install.sh` finishes, and the app appears in the menu with an icon.
-2. Your existing `devbox` connection shows up with `/var/mnt/devbox`, and its status is
-   "Ready" or "Mounted".
-3. Open `/var/mnt/devbox` in Dolphin: the status turns to "Mounted" within 5 seconds.
-4. **Unmount**, then **Mount now** (KDE password prompt), and check the status follows.
-5. **Show log** shows rclone/systemd lines.
-6. **Add mount…** on `devbox`: the browser lists your folders. Mount something small to a new
-   folder, click **Apply changes**, and open it.
-7. Remove that test mount, apply, and check the folder is gone from `/var/mnt`.
-8. Turn Wi-Fi off: the statuses go to "Off" and Dolphin doesn't hang on `/var/mnt/devbox`.
-9. Optional: a test connection to a machine you've never SSHed to, to see the fingerprint
-   prompt, then **Remove connection**.
-
-Google Drive (after making your client ID):
-
-10. **New connection → Google Drive**, paste the ID and secret, **Sign in with Google**: the
-    browser opens, you approve it, and the dialog says "Signed in ✓". Try **Cancel** once
-    too: the wait closes and nothing is saved.
-11. **Show** lists your shared drives (if you have any). Pick My Drive and **Set up**.
-12. The folder browser lists your Drive's top folders. Mount one, apply, open it in Dolphin,
-    and open a file from it in a Flatpak app.
-13. Copy a file into the mount and check it appears at drive.google.com.
-14. Edit the connection, switch Show to Shared with me, and save: the mount restarts and
-    shows shared files.
-15. A Google Doc in the mount double-clicks open in the browser. Edit the connection, set
-    Google Docs to Office files and save: the mount restarts and the Doc shows as `.docx`.
-    Then set it to Hide them: the Docs disappear from the folder and other files stay. Set
-    it back to Browser links.
-16. Remove the connection: `/etc/rclone/<name>.conf` and
-    `~/.config/saddle-up/remotes/<name>.conf` are both gone.
-
-New in the later round (untested on real systems):
-
-17. On the laptop, the blue banner → **Move them in…**: `fileserver` appears with its mounts, they
-    still open in Dolphin, and `/etc/rclone/rclone.conf` is gone.
-18. **Test** on each connection: every mount shows ✓. The header shows storage used/free.
-19. **Edit mount…** → change the cache to 5G, apply: the Options column says `cache 5G`.
-20. An SMB or WebDAV connection (if you have one): browse, mount, open a file.
-21. **More → Export** on the desktop, **Import** on the laptop (pick a connection the laptop doesn't
-    have): it opens prefilled, sets up, and lists the mounts to apply.
-22. **More → Let Flatpak apps use the mounts**, restart a Flatpak app, open a file in
-    `/var/mnt`.
-23. In Konsole: `saddle-up-cli list`, then `saddle-up-cli` (menus) → `t` (test).
-24. Rerun `scripts/installer-rclone-sftp-mount.sh` for a connection: the app still
-    reads it with no Unlock banner.
-25. An encrypted mount of the NAS backups folder on Google Drive: **Check** shows real
-    names, the mount opens read-only with real names and contents.
-26. Edit the `/var/mnt/gdrive` mount, tick **Hide folders in it that have their own
-    encrypted mount**, apply: `Backups/nas` disappears from `/var/mnt/gdrive`, the rest
-    of `Backups` stays.
-27. On the desktop (NFS script installed): the blue banner lists the NFS shares; **Move them
-    in…** → name `nas`; all shares show, `/var/mnt/photos` etc. still open, `ls
-    /etc/NetworkManager/dispatcher.d` has `99-rclone-nas` and no `99-nfs-automount`;
-    after a reboot the shares mount when opened. **Test** shows each share.
-28. Unplug or stop the NFS link (or the NAS): within a few seconds the shares unmount and
-    Dolphin doesn't freeze; plug back in and they mount again.
-29. Rename `nfs` to another name with **Edit**: one password prompt, the shares stay
-    mounted and keep working, `ls /etc/rclone` shows only the new name's files.
-30. Select an NFS mount → **Clone mount…**: the dialog opens in its parent folder with the
-    same options; pick another folder, apply: it mounts like the original.
-31. **More → Backups…**: pick a folder, keep 3, **Back up now**: a
-    `saddle-up-backup-<computer>-….json` appears (readable by others, no keys in it), and
-    the window shows it as the last backup. `systemctl list-timers saddle-up-backup.timer`
-    shows the next run.
-32. Tick **Include secrets**: the warning shows; **Save** asks to confirm, then for a
-    passcode twice. **Back up now**: the new file is `-rw-------` and owned by you, and
-    `grep -c BEGIN.OPENSSH <file>` finds no key in it. Four more backups: only the newest 3
-    of this computer's are left.
-33. Make a throwaway SSH connection with one mount, back up with secrets, remove the
-    connection (keep its key on the remote), then **Restore from backup…** that file: a
-    wrong passcode is refused, the right one restores the connection with the same key
-    and its mount works, with no password asked for the remote.
+## Try it with sample data
 
 `--demo` opens the window with sample data and changes nothing:
 
@@ -540,10 +500,11 @@ saddle-up --demo
 ## Uninstall
 
 Package install: `sudo dnf remove saddle-up saddle-up-cli` (on Atomic,
-`sudo rpm-ostree uninstall saddle-up saddle-up-cli`). Source install:
+`sudo rpm-ostree uninstall saddle-up`). Source install, FreeBSD included, from the
+downloaded folder:
 
 ```bash
-sudo bash uninstall.sh
+cd ~/saddle-up && sudo bash uninstall.sh
 ```
 
 Either way this removes the app only. Existing mounts keep working. Remove connections in the app
@@ -554,20 +515,20 @@ first if you want those gone too.
 - `saddleup/gui/`: the window (PySide6). It runs as you, and browses remote folders and
   installs keys over your own SSH access.
 - `saddleup/helper.py`, run through `pkexec` as `saddle-up-helper`: the only part that runs as root.
-  It writes `/etc/rclone`, the systemd units and the NetworkManager dispatcher scripts, and
-  checks every input itself.
+  It writes `/etc/rclone`, the systemd units and the NetworkManager dispatcher scripts (rc.d
+  scripts on FreeBSD), and checks every input itself.
 - `saddleup/common.py`: the file formats, validation and the storage types
   (`STORAGE_TYPES`: each type is a list of fields), shared by both.
 - `saddleup/cli.py` (`saddle-up-cli`): the terminal version, using the same backend.
 
-Files per connection match the terminal installer: `/etc/rclone/<name>.conf`,
+Files per connection: `/etc/rclone/<name>.conf`,
 `id_ed25519_<name>`, `known_hosts_<name>`, `<name>.mounts`, `/var/cache/rclone-<name>`,
 `/etc/NetworkManager/dispatcher.d/99-rclone-<name>`, and systemd units named after each
-mount folder. Every other type has `<name>.conf` (root-only, holds the password or
+mount folder (on FreeBSD, rc.d scripts instead of the last two). Every other type has `<name>.conf` (root-only, holds the password or
 sign-in) and a public `<name>.info` instead of the key and known_hosts files.
 `<name>.mounts` has one line per mount: local folder, remote folder, read-only, refresh,
-cache size, encryption, hide encrypted, idle minutes, disabled (tab-separated; the last four only
-when set).
+cache size, encryption, hide encrypted, idle minutes, disabled, mount at startup
+(tab-separated; the last five only when set).
 
 ## Development
 
@@ -586,7 +547,8 @@ python3 -m unittest discover -s tests
 QT_QPA_PLATFORM=offscreen .venv/bin/python tests/smoke_gui.py
 ```
 
-The unit tests run without root, using stand-in `systemctl`, `ssh`, `rclone` and
+[docs/testing-checklist.md](docs/testing-checklist.md) lists what to check by hand on a real
+computer. The unit tests run without root, using stand-in `systemctl`, `ssh`, `rclone` and
 `findmnt` commands. The smoke test opens every window with sample data and saves the
 screenshots in `docs/screenshots/`.
 

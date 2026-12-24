@@ -1,5 +1,8 @@
 # Build status
 
+The numbered "README checklist" steps mentioned below are now in
+[docs/testing-checklist.md](docs/testing-checklist.md), with the same numbers.
+
 ## Where we left off (2026-12-22, picking up next on the desktop)
 
 Built on the laptop today (all pushed, COPR builds green up to 1.0.0-21 or later):
