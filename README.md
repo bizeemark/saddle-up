@@ -60,7 +60,7 @@ Updates arrive with the system updates.
 
 ### FreeBSD
 
-Works with KDE Plasma and GNOME. NFS connections on FreeBSD are still being tested.
+Works with KDE Plasma and GNOME.
 
 1. As root, install the tools the installer needs. Your account must
    be allowed to use `sudo` (if it isn't, `visudo` and add `yourname ALL=(ALL:ALL) ALL`).
