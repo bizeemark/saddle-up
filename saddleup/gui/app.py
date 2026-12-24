@@ -1340,6 +1340,14 @@ class PreferencesDialog(QDialog):
         self.accept()
 
 
+def show_box(*edits: QLineEdit) -> QCheckBox:
+    """A box that shows what was typed in password fields."""
+    box = QCheckBox("Show passcode")
+    box.toggled.connect(lambda on: [e.setEchoMode(
+        QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password) for e in edits])
+    return box
+
+
 class PasscodeDialog(QDialog):
     """A new passcode for the backups' secrets, typed twice."""
 
@@ -1363,6 +1371,7 @@ class PasscodeDialog(QDialog):
         form = QFormLayout()
         form.addRow("Passcode:", self.first)
         form.addRow("Again:", self.second)
+        form.addRow("", show_box(self.first, self.second))
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                         | QDialogButtonBox.StandardButton.Cancel)
         self.buttons.accepted.connect(self.accept)
@@ -1416,6 +1425,7 @@ def ask_backup_passcode(parent: QWidget, data: dict, problem: str = "") -> str |
     edit.textChanged.connect(lambda t: unlock.setEnabled(bool(t)))
     form = QFormLayout()
     form.addRow("Passcode:", edit)
+    form.addRow("", show_box(edit))
     layout = QVBoxLayout(box)
     layout.addWidget(intro)
     layout.addLayout(form)
@@ -1530,6 +1540,14 @@ class BackupDialog(QDialog):
         self.setMinimumWidth(640)
         self.resize(640, self.sizeHint().height())
         self.update_warnings()
+
+    def reject(self):
+        if self.new_passcode is not None and QMessageBox.question(
+                self, "Passcode not saved", "The new passcode isn't saved, so backups keep "
+                "using the old one. Close without saving it?") \
+                != QMessageBox.StandardButton.Yes:
+            return
+        super().reject()
 
     def last_text(self) -> str:
         saved = self.backend.backup_settings() or {}

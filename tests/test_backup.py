@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -298,6 +299,26 @@ class BackupValidation(unittest.TestCase):
         for broken in ({**box, "data": "x"}, {**box, "kind": "other"}, None):
             with self.assertRaises(ValidationError):
                 vault.unlock(broken, PASSCODE)
+
+    def test_a_key_its_passcode_cannot_open_is_replaced(self):
+        """GnuPG makes one now and then; a backup locked with it could never be restored."""
+        good = test_key()
+        real, asked = vault.unlock, []
+
+        def unlock(box, passcode):
+            asked.append(box["fingerprint"])
+            if box["fingerprint"] != good["fingerprint"]:
+                raise vault.WrongPasscode("no")
+            return real(box, passcode)
+
+        bad = {**good, "fingerprint": "AB" * 20}
+        with unittest.mock.patch.object(vault, "unlock", unlock):
+            with unittest.mock.patch.object(vault, "_make_key", side_effect=[bad, bad, good]):
+                self.assertEqual(vault.make_key(PASSCODE), good)
+            self.assertEqual(len(asked), 3)
+            with unittest.mock.patch.object(vault, "_make_key", return_value=bad), \
+                    self.assertRaisesRegex(ValidationError, "nothing was saved"):
+                vault.make_key(PASSCODE)
 
     def test_read_file_explains_unreadable(self):
         import tempfile

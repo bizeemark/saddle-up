@@ -27,6 +27,7 @@ from .common import ValidationError
 KIND = "gnupg"
 USER_ID = "Saddle Up backups"
 MIN_PASSCODE = 8
+KEY_TRIES = 5
 MAX_KEY = 64 * 1024                 # an armored key block is about 1 KB
 PUBLIC_BEGIN = "-----BEGIN PGP PUBLIC KEY BLOCK-----"
 SECRET_BEGIN = "-----BEGIN PGP PRIVATE KEY BLOCK-----"
@@ -125,8 +126,27 @@ def _key_info(home: str, block: str) -> tuple[str, str]:
 
 def make_key(passcode: str) -> dict:
     """A new key pair for backups, its secret half protected by passcode:
-    {"public", "secret", "fingerprint", "made"}. Takes a few seconds."""
+    {"public", "secret", "fingerprint", "made"}. Takes a few seconds.
+
+    About one in a few hundred keys GnuPG 2.4 makes and exports can never be opened again:
+    the right passcode gets "Bad passphrase". So each one is tried first, the way a
+    restore would, and replaced if it fails."""
     passcode = validate_passcode(passcode)
+    probe = b"Saddle Up"
+    for _ in range(KEY_TRIES):
+        key = _make_key(passcode)
+        try:
+            if unlock(lock(key, probe), passcode) == probe:
+                return key
+            problem = "it gave back something else"
+        except ValidationError as e:
+            problem = str(e)
+    raise ValidationError(f"GnuPG made {KEY_TRIES} keys here that your passcode can't open "
+                          f"again ({problem}), so nothing was saved: backups locked with them "
+                          "couldn't be restored.")
+
+
+def _make_key(passcode: str) -> dict:
     with _home() as home:
         _gpg(home, ["--quick-generate-key", USER_ID, "future-default", "default", "never"],
              passcode=passcode)

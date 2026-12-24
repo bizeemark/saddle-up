@@ -430,7 +430,17 @@ def main():
     shot(bdlg, "backups.png")
     bdlg.secrets.setChecked(False)
     assert not bdlg.passcode_row.isVisible()
-    bdlg.close()
+    # A new passcode isn't dropped without asking
+    asked, question = [], gui.QMessageBox.question
+    answer = [gui.QMessageBox.StandardButton.No]
+    gui.QMessageBox.question = lambda *a, **_k: asked.append(a[1]) or answer[0]
+    bdlg.new_passcode = "correct horse battery"
+    bdlg.reject()
+    assert asked == ["Passcode not saved"] and bdlg.isVisible()
+    answer[0] = gui.QMessageBox.StandardButton.Yes
+    bdlg.reject()
+    assert not bdlg.isVisible()
+    gui.QMessageBox.question = question
     pdlg = gui.PasscodeDialog(win)
     ok_button = pdlg.buttons.button(gui.QDialogButtonBox.StandardButton.Ok)
     pdlg.first.setText("short")
@@ -440,6 +450,10 @@ def main():
     assert not ok_button.isEnabled() and "match" in pdlg.problem.text()
     pdlg.second.setText("correct horse battery")
     assert ok_button.isEnabled() and pdlg.passcode() == "correct horse battery"
+    show = pdlg.findChild(gui.QCheckBox)
+    assert pdlg.first.echoMode() == gui.QLineEdit.EchoMode.Password
+    show.setChecked(True)
+    assert pdlg.first.echoMode() == gui.QLineEdit.EchoMode.Normal
     pdlg.close()
     del backend.backup_settings, backend.backup_scheduled
 
