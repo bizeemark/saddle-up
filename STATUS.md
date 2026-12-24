@@ -252,8 +252,8 @@ packages: Debian 13 and Ubuntu 26.04 have them, Debian 12 and Ubuntu 24.04 don't
 (`--cli-only` there). Checked on an Ubuntu 26.04 dev machine without installing anything: the
 window's modules load with Ubuntu's PySide6 6.10; Debian/Ubuntu's rclone 1.60.1 accepts our
 mount options, mounts, reads and writes, and works over SMB to Samba 4.23, also after a
-pause. Still to test on a VM: losing the network, backups with a
-passcode and restore, GNOME's file picker and uninstall. Later, if
+pause. Still to test on a VM: losing the network, a scheduled
+backup, GNOME's file picker and uninstall. Later, if
 wanted: a .deb with an apt repository.
 - On the VM: NFS works (user). SMB failed with `fusermount: mount failed: Permission denied`:
   Ubuntu's AppArmor profile `/etc/apparmor.d/fusermount3` allows FUSE mounts only in /mnt,
@@ -277,8 +277,8 @@ wanted: a .deb with an apt repository.
   /run/user, cause not found. `vault.py` now makes RSA-3072 keys and encrypts the secret half with
   the passcode as a plain message, so gpg-agent never handles the passcode; `make_key` tries
   each new key like a restore would. Old backups still open as before. Also "Show passcode"
-  boxes, and closing Backups asks before dropping an unsaved new passcode. To confirm on the
-  VM: a new passcode, Back up now, then restore.
+  boxes, and closing Backups asks before dropping an unsaved new passcode. Confirmed on the
+  VM (reported by the user 2026-12-24): backup and restore with a passcode work.
 - Add mount: a local folder ending in `/` now means "inside here": the remote folder's name
   is added and follows the selection.
 
