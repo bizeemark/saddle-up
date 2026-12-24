@@ -4,7 +4,7 @@ How each feature works, in detail. To install Saddle Up, see the [README](../REA
 
 - **Connections and mounts:** [SSH connections and mounts](#ssh-connections-and-mounts) · [SMB, WebDAV and cloud storage](#smb-webdav-and-cloud-storage) · [Google Drive](#google-drive) · [NFS shares](#nfs-shares) · [Encrypted folders](#encrypted-folders)
 - **Managing mounts:** [Startup and idle](#startup-and-idle) · [Disabling a mount or a connection](#disabling-a-mount-or-a-connection) · [Cloning a mount](#cloning-a-mount) · [Renaming a connection](#renaming-a-connection) · [Default folder for new mounts](#default-folder-for-new-mounts)
-- **Backups and moving computers:** [Backups](#backups) · [Copying connections to another computer](#copying-connections-to-another-computer) · [Moving in mounts from the older NAS installer](#moving-in-mounts-from-the-older-nas-installer)
+- **Backups and moving computers:** [Backups](#backups) · [Copying connections to another computer](#copying-connections-to-another-computer)
 - **Everything else:** [Terminal version](#terminal-version) · [Flatpak apps](#flatpak-apps) · [KDE Plasma and GNOME](#kde-plasma-and-gnome) · ["Settings are readable by root only"](#settings-are-readable-by-root-only) · [Help in the app](#help-in-the-app)
 
 ## Connections and mounts
@@ -132,14 +132,11 @@ still being written when the server disappears can be lost.
   FreeBSD machines with the same one can disturb each other's mounts. To give a clone its
   own, as root: `uuidgen > /etc/hostid`, then restart.
 
-**Moving NFS script mounts in:** NFS `.mount` units that Saddle Up didn't write (e.g. from
-`installer-nfs-mounts-install-and-network-setup-ipv6-p2p.sh`) show a blue banner, "N NFS
-shares from … were set up outside Saddle Up". **Move them in…** asks for a connection name
-(default `nfs`) and makes one NFS connection per server with the same folders, remote
-paths, read-only settings and the most common options. Their units are rewritten (the old
-boot-time enable is undone), and the script's `99-nfs-automount` dispatcher is removed
-once no outside NFS units are left. Until then nothing of theirs is touched. In a
-terminal: `saddle-up-cli adopt [--nfs-name nas]`. Don't rerun the NFS script afterwards.
+**Moving existing NFS mounts in (Fedora):** if this computer already has NFS shares set up as
+systemd `.mount` units in `/etc/systemd/system`, a blue banner offers **Move them in…**. That
+makes one NFS connection per server, with the same folders and read-only settings and the
+most common options. Nothing of theirs is touched until then. In a terminal:
+`saddle-up-cli adopt [--nfs-name nas]`.
 
 ### Encrypted folders
 
@@ -298,14 +295,6 @@ passwords or sign-ins. **Import connections…** on the other computer opens eac
 connection window to check and finish (a new SSH key is made and added; passwords and
 sign-ins are asked for again), then lists its mounts for you to apply.
 
-### Moving in mounts from the older NAS installer
-
-If the old NAS installer's mounts are found, a blue banner offers **Move them in…**. That
-turns them into an ordinary `fileserver` connection (same SSH key, so TrueNAS needs no
-change), rewrites the units with this app's settings, and removes the old `rclone.conf`,
-`id_ed25519_nas`, `known_hosts` and dispatcher. The NAS installer itself now writes this
-same layout, so rerunning it later is fine: it keeps mounts you added or changed here.
-
 ## Everything else
 
 ### Terminal version
@@ -355,9 +344,9 @@ been tried. Setting `QT_QPA_PLATFORMTHEME` yourself overrides the GNOME file-pic
 
 The app keeps the non-secret connection files (`/etc/rclone/*.conf`, `*.mounts`,
 `known_hosts_*`) readable by everyone, so it can show them without asking for your
-password. Private keys and sign-ins stay root-only. The older
-`installer-rclone-sftp-mount.sh` script, which uses the same files, makes everything
-root-only, so after you use it the app shows a yellow bar: click **Unlock** to fix it.
+password. Private keys and sign-ins stay root-only. If
+something else makes those files root-only, the app shows a yellow bar: click **Unlock** to
+fix it.
 
 ### Help in the app
 

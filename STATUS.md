@@ -291,7 +291,7 @@ Built but not yet tried for real:
    - First the NFS fix from earlier: disable/stop and delete
      `var-mnt-\x20projects.{automount,mount}` from /etc/systemd/system, run
      `rmdir "/var/mnt/ projects"`, then rerun
-     `scripts/installer-nfs-mounts-install-and-network-setup-ipv6-p2p.sh`.
+     the old NFS install script.
    - Then copy the saddle-up folder over and run `sudo bash install.sh`. On Atomic it
      installs packages with `rpm-ostree --apply-live` and uses one always-on service per
      mount, not automounts (README: "From source: Atomic Fedora / Kinoite").

@@ -1355,7 +1355,7 @@ NFS_UNIT_MARK = "Saddle Up NFS Mount"
 
 
 def legacy_nfs(paths: Paths) -> dict[str, dict]:
-    """NFS mounts set up outside Saddle Up (e.g. installer-nfs-mounts-*.sh): Type=nfs
+    """NFS mounts set up outside Saddle Up (by hand or by a script): Type=nfs
     .mount units in /etc/systemd/system that Saddle Up didn't write. Grouped by server:
     {host: {"options": the most common options, "mounts": [Mount]}}."""
     found: dict[str, dict] = {}

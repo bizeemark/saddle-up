@@ -6,8 +6,7 @@ set -euo pipefail
 #   sudo bash uninstall.sh
 #
 # Your connections and mounts keep working: they're ordinary systemd units and files in
-# /etc/rclone. To remove those too, remove each connection in the app first, or use
-# installer-rclone-sftp-mount.sh --remove NAME.
+# /etc/rclone. To remove those too, remove each connection in the app first.
 #
 # Scheduled backups stop: they run this app's helper, so their timer (a cron entry on
 # FreeBSD) is removed. Their settings and the backups already made are kept.
