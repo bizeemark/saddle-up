@@ -53,12 +53,12 @@ Notes from these tests:
 **FreeBSD step 2 (built 2026-12-22 on the dev VM, confirmed on real FreeBSD since, see below):**
 `saddleup/rcd_mounts.py`, picked by `mountsys.current()` when `sys.platform` is FreeBSD.
 - One always-on rc.d service per mount, `/usr/local/etc/rc.d/saddleup_<folder>_<hash>`,
-  running `rclone mount` under `daemon(8)` (`-R 30` restarts it 30 s after it exits).
+  running `rclone mount` under `daemon(8)` (since 2026-12-24 through the script's own
+  `watch` loop, see "Losing the server on FreeBSD" below).
   The script enables itself (`: ${..._enable:=YES}`), so `/etc/rc.conf` is never edited,
   and `required_modules=fusefs` loads FUSE. rclone's output goes to
   `/var/log/saddle-up/<service>.log` (0644), which is what Show log and status read.
-- Mode is always `service`. There's no network hook: daemon restarts rclone, and rclone
-  reconnects by itself.
+- Mode is always `service`. There's no network hook: the loop looks after rclone.
 - Status without root: mounted (`mount -p`), connecting (an `rclone mount … <folder> --`
   process exists), failed (`Fatal error` at the end of the log), otherwise off. Mount
   now / Unmount run `pkexec service <svc> onestart|onestop`.
@@ -235,9 +235,20 @@ The VMs came from the same base with the same `/etc/hostid`; the GNOME one got i
 (docs/guide.md, "Cloned virtual machines"), still there after a reboot.
 Still to check on a FreeBSD VM:
 - a wrong folder shows Failed with the reason in Show log;
-- stop NFS on the server: unmounted within about 40 s, the file manager recovers, and it
-  comes back by itself; also Unmount / Mount now, and a busy mount on Apply;
+- mounting again by itself when the server is back; Unmount / Mount now, and a busy mount
+  on Apply;
 - the status of rclone mounts still shows Mounted;
+
+**Losing the server on FreeBSD (built 2026-12-24):** with the GNOME VM's network cut, NFS let
+go and showed Connecting, but SSH mounts stayed Mounted and Files loaded forever: rclone keeps
+the folder mounted, and nothing on FreeBSD did what Linux's NetworkManager script does. The
+rclone services now run a `watch` loop too (`rc_script_text`, shares `SH_BASE`/`SH_RUN` with
+NFS): ping every 10 s; without an answer to that, `rclone lsf` for SSH (a real login, so
+servers don't log or block silent connections) or `nc` for the rest, then every 60 s. Three
+misses: rclone is stopped (killed after 10 s) and the folder unmounted by force; it's mounted
+again when the server answers. Tested with stand-ins (`RcloneWatchTests`) and, on Linux with
+real rclone and a frozen sshd, a stuck `ls` was let go and the mount came back. Existing mounts
+need an Apply. To check on a FreeBSD VM: cut the network again with SSH and SMB mounts.
 
 **SMB mounts failing after a pause (fixed 2026-12-24, all systems):** on the Plasma VM an SMB
 mount showed `Dir.Stat error: ... i/o timeout`. rclone keeps idle SMB connections for a minute

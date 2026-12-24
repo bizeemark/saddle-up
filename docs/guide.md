@@ -116,6 +116,14 @@ connections, block sizes, cache times…), presets for *Fast, always-on server* 
 *Tolerant*, a box for anything else, and the resulting options. Hover over an option or
 press its **?** for what it does; **What do these mean?** explains them all.
 
+#### When a server disappears on FreeBSD
+
+Every mount's service checks every 10 seconds that its server is still there. SSH, SMB and
+cloud mounts use a ping; a server that doesn't answer pings is asked in another way, once a
+minute (for SSH, with a quick login). After three misses in a row the folder is unmounted, so
+programs that look in it don't stay frozen, and mounted again when the server is back. Files
+rclone hadn't finished uploading stay in its cache and are sent after that.
+
 #### NFS on FreeBSD
 
 Each share is an rc.d service, mounted at startup with FreeBSD's `mount_nfs`. The service

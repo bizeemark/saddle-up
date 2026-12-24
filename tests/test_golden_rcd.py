@@ -204,8 +204,13 @@ class RcdBehaviour(RcdTestCase):
         argv = subprocess.run(["sh", "-c", line + '; eval "set -- $command_args"; '
                                'printf "%s\\n" "$@"'], capture_output=True, text=True)
         args = argv.stdout.splitlines()
-        self.assertIn(odd, args)
-        self.assertIn("laptop:/home/alex/it's $HOME `x`", args)
+        self.assertEqual(args[-3:], ["/bin/sh", self.script(odd), "watch"])
+        # and so does the line that runs rclone
+        line = next(x for x in text.splitlines() if x.startswith("\texec "))
+        argv = subprocess.run(["sh", "-c", "set -- " + line[6:] + '; printf "%s\\n" "$@"'],
+                              capture_output=True, text=True)
+        self.assertEqual(argv.stdout.splitlines()[1:4],
+                         ["mount", "laptop:/home/alex/it's $HOME `x`", odd])
 
     def test_folder_taken_by_another_service(self):
         self.prepare()
@@ -298,8 +303,15 @@ class NfsWatchTests(unittest.TestCase):
         self.addCleanup(log.close)
         proc = subprocess.Popen(["sh", self.script, "watch"], env=self.env, stdout=log,
                                 stderr=log)
-        self.addCleanup(proc.wait)
-        self.addCleanup(proc.kill)
+
+        def stop():
+            proc.terminate()            # not kill: the loop stops its rclone first
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        self.addCleanup(stop)
         return proc
 
     def test_mounts_drops_and_comes_back(self):
@@ -352,6 +364,98 @@ class NfsWatchTests(unittest.TestCase):
             if subprocess.run(["which", shell[0]], capture_output=True).returncode == 0:
                 out = subprocess.run([*shell, "-n", self.script], capture_output=True, text=True)
                 self.assertEqual((out.returncode, out.stderr), (0, ""), shell)
+
+
+RCLONE_WATCH_STUBS = {
+    # $SU/noping: the server doesn't answer pings; $SU/deny: rclone gives up at once;
+    # $SU/stuck: rclone doesn't stop when asked
+    "ping": '[ -e "$SU/up" ] && [ ! -e "$SU/noping" ]',
+    "rclone": 'case " $* " in *" lsf "*) echo probe >> "$SU/calls"; '
+              '[ -e "$SU/up" ] && exit 3; exit 1 ;; esac; echo "rclone $*" >> "$SU/calls"; '
+              '[ -e "$SU/deny" ] && { echo "Fatal error: no"; exit 1; }; '
+              '[ -e "$SU/stuck" ] && trap "" TERM; '
+              'echo "$3" > "$SU/mounted"; while :; do sleep 0.05; done',
+}
+
+
+class RcloneWatchTests(NfsWatchTests):
+    """The same for rclone mounts."""
+
+    def setUp(self):
+        super().setUp()
+        rclone = os.path.join(self.su, "bin", "rclone")
+        for name, body in RCLONE_WATCH_STUBS.items():
+            with open(os.path.join(self.su, "bin", name), "w") as f:
+                f.write("#!/bin/sh\n" + body + "\n")
+            os.chmod(os.path.join(self.su, "bin", name), 0o755)
+        text = rcd_mounts.rc_script_text(
+            "svc", self.script, "nas", Mount(self.dir, "/x"), "SFTP", rclone, [],
+            self.su + "/pid", self.su + "/log", "sftp", "nas", 22, self.su + "/nas.conf")
+        for a, b in (("su_wait=10", "su_wait=0.1"), ("su_wait=60", "su_wait=0.1"),
+                     ("sleep 30", "sleep 0.1"), ("su_left=10", "su_left=1"),
+                     ("PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/bin:$PATH", ":"),
+                     (". /etc/rc.subr", f". {self.su}/rc.subr")):
+            self.assertIn(a, text)
+            text = text.replace(a, b)
+        with open(self.script, "w") as f:
+            f.write(text)
+
+    def rclones(self):
+        return self.text("calls").count("rclone mount nas:/x " + self.dir)
+
+    def test_mounts_drops_and_comes_back(self):
+        proc = self.watch()
+        self.wait(lambda: "Waiting for nas" in self.text("log"), "says it waits")
+        self.assertEqual(self.rclones(), 0)
+        self.flag("up")
+        self.wait(lambda: self.there("mounted"), "mounts once the server answers")
+        self.flag("up", False)
+        self.wait(lambda: not self.there("mounted"), "lets go when the server is gone")
+        self.wait(lambda: self.text("log").count("Waiting for nas") == 2, "waits again")
+        self.assertIn("nas stopped answering: unmounting", self.text("log"))
+        self.flag("up")
+        self.wait(lambda: self.there("mounted"), "mounts again")
+        self.assertEqual(self.rclones(), 2)
+        proc.terminate()
+        self.assertEqual(proc.wait(timeout=10), 0)
+        self.assertFalse(self.there("mounted"))         # a stop unmounts
+
+    def test_server_that_ignores_pings_stays_mounted(self):
+        self.flag("up")
+        self.flag("noping")
+        self.watch()
+        self.wait(lambda: self.text("calls").count("probe") > 6, "asks the server itself")
+        self.assertTrue(self.there("mounted"))
+        self.assertEqual(self.rclones(), 1)
+        self.flag("up", False)
+        self.wait(lambda: not self.there("mounted"), "lets go when the server is gone")
+
+    def test_rclone_that_wont_stop_is_killed(self):
+        self.flag("up")
+        self.flag("stuck")
+        proc = self.watch()
+        self.wait(lambda: self.there("mounted"), "mounts")
+        self.flag("up", False)
+        self.wait(lambda: not self.there("mounted"), "lets go anyway")
+        proc.terminate()
+        self.assertEqual(proc.wait(timeout=10), 0)
+
+    def test_refused_mount_is_logged_once(self):
+        """rclone's own reason stays the last line while it's tried again."""
+        self.flag("up")
+        self.flag("deny")
+        self.watch()
+        self.wait(lambda: self.rclones() > 2, "keeps trying")
+        self.assertIn("Fatal error", self.text("log").splitlines()[-1])
+        self.flag("deny", False)
+        self.wait(lambda: self.there("mounted"), "mounts once it's allowed")
+
+    def test_stop_unmounts(self):
+        os.makedirs(os.path.dirname(self.dir))
+        with open(os.path.join(self.su, "mounted"), "w") as f:
+            f.write(self.dir)
+        subprocess.run(["sh", self.script, "stop"], env=self.env, check=True, timeout=20)
+        self.assertEqual(self.text("calls").splitlines(), ["umount -f " + self.dir])
 
 
 class RcdUnit(unittest.TestCase):

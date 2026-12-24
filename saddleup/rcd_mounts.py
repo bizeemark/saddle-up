@@ -1,18 +1,19 @@
 """The rc.d mount system (FreeBSD): see mountsys for the methods every mount system has.
 
 Each mount is an always-on rc.d service, /usr/local/etc/rc.d/saddleup_<folder>_<hash>,
-that runs `rclone mount` under daemon(8). daemon restarts rclone 30 seconds after it
-exits, and rclone reconnects by itself after a network drop, so there's no automount
-and no network hook (FreeBSD has no NetworkManager). The script enables itself (its
+that runs the script's own `watch` loop under daemon(8). The loop runs `rclone mount`,
+starts it again 30 seconds after it exits, and stops it when the server has been gone for
+a while: rclone would keep the folder mounted, and programs that look in it would hang
+until the server is back. So there's no automount and no network hook (FreeBSD has no
+NetworkManager). The script enables itself (its
 rcvar defaults to YES), so nothing is written to /etc/rc.conf and removing the script
 removes the service. rclone's output goes to /var/log/saddle-up/<service>.log, which
 anyone can read, so the app shows logs and status without a password.
 
 rclone mounts through the fusefs kernel module, which rc.subr loads (required_modules).
 
-NFS is mounted by the kernel (mount_nfs), so nothing keeps running that daemon could
-restart. Its service runs the script's own `watch` loop under daemon instead: it mounts
-the share once the server answers on port 2049, and unmounts it when the server has been
+NFS is mounted by the kernel (mount_nfs), so its `watch` loop has nothing to keep running:
+it mounts the share once the server answers on port 2049, and unmounts it when the server has been
 gone for a while, so programs that look in the folder don't stay frozen. The scripts need
 nothing from Saddle Up, so they work after it's uninstalled.
 """
@@ -36,7 +37,37 @@ NFS_PORT = 2049
 NFS_CHECK = 10              # seconds between looks at the NFS server
 NFS_RETRY = 30              # seconds before trying again after the server refused a mount
 NFS_GONE = 3                # looks without an answer before the share is unmounted
+PING_CHECK = 10             # seconds between looks at an rclone mount's server, by ping
+PORT_CHECK = 60             # the same where pings aren't answered: these cost the server more
 NFS_FAILED = "Couldn't mount"    # starts the log line that means "failed" (see status)
+
+
+# Shell code both kinds of service share
+SH_BASE = r"""su_log()
+{
+	echo "$(date '+%Y-%m-%d %H:%M:%S') $*"
+}
+
+su_mounted()
+{
+	# mount_nfs records the folder with the links in its path resolved
+	su_real="$(realpath "$(dirname "$su_dir")" 2>/dev/null)/$(basename "$su_dir")"
+	mount | grep -qF -e " on $su_dir (" -e " on $su_real ("
+}
+
+"""
+SH_RUN = r"""# Run something in the background and wait for it, so a stop isn't held up by it
+su_run()
+{
+	"$@" &
+	su_child=$!
+	wait $su_child
+	su_result=$?
+	su_child=
+	return $su_result
+}
+
+"""
 
 
 def service_name(mount_dir: str) -> str:
@@ -116,35 +147,12 @@ su_err={q(errfile)}
 # Nothing here may look inside $su_dir while it's mounted (not even mkdir -p or realpath):
 # that hangs for as long as the server is gone. `mount -p` can hang too; plain mount can't.
 
-su_log()
-{
-	echo "$(date '+%Y-%m-%d %H:%M:%S') $*"
-}
-
-su_mounted()
-{
-	# mount_nfs records the folder with the links in its path resolved
-	su_real="$(realpath "$(dirname "$su_dir")" 2>/dev/null)/$(basename "$su_dir")"
-	mount | grep -qF -e " on $su_dir (" -e " on $su_real ("
-}
-
-su_answers()
+@BASE@su_answers()
 {
 	nc -z -w 3 "$su_host" @PORT@ >/dev/null 2>&1
 }
 
-# Run something in the background and wait for it, so a stop isn't held up by it
-su_run()
-{
-	"$@" &
-	su_child=$!
-	wait $su_child
-	su_result=$?
-	su_child=
-	return $su_result
-}
-
-su_unmount()
+@RUN@su_unmount()
 {
 	su_mounted || return 0
 	# Properly first, which saves what's still to be written; by force if it's in use
@@ -202,7 +210,7 @@ if [ "$1" = watch ]; then
 	exit
 fi
 
-""".replace("@PORT@", str(NFS_PORT)).replace("@CHECK@", str(NFS_CHECK)).replace(
+""".replace("@BASE@", SH_BASE).replace("@RUN@", SH_RUN).replace("@PORT@", str(NFS_PORT)).replace("@CHECK@", str(NFS_CHECK)).replace(
         "@RETRY@", str(NFS_RETRY)).replace("@GONE@", str(NFS_GONE)).replace(
         "@FAILED@", NFS_FAILED) + f""". /etc/rc.subr
 
@@ -223,15 +231,25 @@ run_rc_command "$1"
 """
 
 
-def rc_script_text(svc: str, name: str, m: Mount, label: str, rclone_bin: str,
-                   flags: list[str], pidfile: str, logfile: str) -> str:
+def rc_script_text(svc: str, script: str, name: str, m: Mount, label: str, rclone_bin: str,
+                   flags: list[str], pidfile: str, logfile: str, kind: str, host: str,
+                   port: int, conf: str) -> str:
     q = shlex.quote
     rclone = " ".join(q(a) for a in
                       [rclone_bin, "mount", remote_spec(name, m), m.dir, *cli_flag_list(flags)])
+    # Without an answer to ping. SSH servers log a connection that says nothing, and tools
+    # that block attackers count those, so log in properly: 3 is "no such folder"
+    if kind == "sftp":
+        probe = (f"{q(rclone_bin)} --config {q(conf)} lsf {q(name + ':.saddle-up-check')} "
+                 "--contimeout 5s --timeout 10s --retries 1 --low-level-retries 1 "
+                 ">/dev/null 2>&1\n\tcase $? in 0|3) return 0 ;; esac\n\treturn 1")
+    else:
+        probe = f"nc -z -w 3 {q(host)} {port} >/dev/null 2>&1"
     # rc.subr evals command_args, so the quoting inside it is kept by quoting it whole
     # -f: daemon lets go of the caller's output (else `service start` waits for it to
-    # close); rclone's output still goes to the log through -o
-    args = f"-f -P {q(pidfile)} -R {RESTART_DELAY} -o {q(logfile)} -m 3 {rclone}"
+    # close); the output still goes to the log through -o
+    args = (f"-f -P {q(pidfile)} -R {RESTART_DELAY} -o {q(logfile)} -m 3 "
+            f"/bin/sh {q(script)} watch")
     return f"""#!/bin/sh
 # Generated by Saddle Up for connection '{name}'
 #
@@ -239,7 +257,111 @@ def rc_script_text(svc: str, name: str, m: Mount, label: str, rclone_bin: str,
 # REQUIRE: LOGIN NETWORKING
 # KEYWORD: shutdown
 
-. /etc/rc.subr
+su_host={q(host)}
+su_dir={q(m.dir)}
+
+su_rclone()
+{{
+	exec {rclone}
+}}
+
+su_probe()
+{{
+	{probe}
+}}
+""" + r"""
+# Nothing here may look inside $su_dir while it's mounted: that hangs for as long as the
+# server is gone.
+
+@BASE@@RUN@# Whether the server is there; su_wait is how long to leave it alone after a yes
+su_answers()
+{
+	su_wait=@PING@
+	[ -n "$su_host" ] || return 0
+	su_run timeout 3 ping -c 1 "$su_host" >/dev/null 2>&1 && return 0
+	su_run timeout 20 /bin/sh "$su_script" probe || { su_wait=@PING@; return 1; }
+	su_wait=@PORTWAIT@
+}
+
+su_unmount()
+{
+	# With rclone gone this can't hang, and programs waiting in the folder are let go
+	su_mounted || return 0
+	timeout 60 umount -f "$su_dir" 2>/dev/null || true
+}
+
+su_running()
+{
+	[ -n "$su_pid" ] && kill -0 "$su_pid" 2>/dev/null
+}
+
+# rclone keeps files that aren't uploaded yet in its cache, and sends them next time
+su_stop_rclone()
+{
+	if su_running; then
+		kill "$su_pid" 2>/dev/null
+		su_left=10
+		while su_running && [ $su_left -gt 0 ]; do
+			sleep 1
+			su_left=$((su_left - 1))
+		done
+		kill -9 "$su_pid" 2>/dev/null
+	fi
+	[ -n "$su_pid" ] && wait "$su_pid" 2>/dev/null
+	su_pid=
+	su_unmount
+}
+
+su_watch()
+{
+	PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/bin:$PATH
+	su_child= su_pid= su_said= su_missed=0
+	trap '[ -n "$su_child" ] && kill $su_child 2>/dev/null; su_stop_rclone; exit 0' TERM INT
+	while :; do
+		if su_answers; then
+			su_missed=0
+			if ! su_running; then
+				if [ -n "$su_pid" ]; then
+					# It stopped by itself, and has said why: leave that the last line
+					wait "$su_pid" 2>/dev/null
+					su_pid=
+					su_unmount
+					su_run sleep @RESTART@
+				fi
+				su_unmount
+				mkdir -p "$su_dir"
+				[ "$su_said" = waiting ] && su_log "$su_host answers: mounting"
+				su_said=
+				su_rclone &
+				su_pid=$!
+				su_wait=@PING@
+			fi
+		else
+			su_missed=$((su_missed + 1))
+			if su_running; then
+				if [ $su_missed -ge @GONE@ ]; then
+					su_log "$su_host stopped answering: unmounting"
+					su_stop_rclone
+				fi
+			fi
+			if ! su_running && [ "$su_said" != waiting ]; then
+				su_log "Waiting for $su_host"
+				su_said=waiting
+			fi
+		fi
+		su_run sleep $su_wait
+	done
+}
+
+su_script="$0"
+case "$1" in
+watch) su_watch; exit ;;
+probe) su_probe; exit ;;
+esac
+
+""".replace("@BASE@", SH_BASE).replace("@RUN@", SH_RUN).replace(
+        "@PING@", str(PING_CHECK)).replace("@PORTWAIT@", str(PORT_CHECK)).replace(
+        "@RESTART@", str(RESTART_DELAY)).replace("@GONE@", str(NFS_GONE)) + f""". /etc/rc.subr
 
 name={svc}
 rcvar={svc}_enable
@@ -253,19 +375,7 @@ pidfile={q(pidfile)}
 procname=daemon
 command=/usr/sbin/daemon
 command_args={q(args)}
-start_precmd={svc}_prestart
-stop_postcmd={svc}_poststop
-
-{svc}_prestart()
-{{
-\tmkdir -p {q(m.dir)}
-}}
-
-{svc}_poststop()
-{{
-\t# rclone unmounts when it stops; this catches a mount left behind
-\tumount -f {q(m.dir)} 2>/dev/null || true
-}}
+stop_postcmd=su_unmount
 
 run_rc_command "$1"
 """
@@ -332,8 +442,10 @@ class RcdMounts:
                                    self._pidfile(svc), self._logfile(m.dir),
                                    self._errfile(svc))
         else:
-            text = rc_script_text(svc, name, m, label, rclone_bin, flags,
-                                  self._pidfile(svc), self._logfile(m.dir))
+            conn = c.read_connection(self.paths, name)
+            text = rc_script_text(svc, self._script(m.dir), name, m, label, rclone_bin, flags,
+                                  self._pidfile(svc), self._logfile(m.dir), kind, conn.host,
+                                  conn.port, self.paths.conf(name))
         write_file(self._script(m.dir), text, 0o755)
         logfile = self._logfile(m.dir)
         if not os.path.exists(logfile):
@@ -346,7 +458,7 @@ class RcdMounts:
         svc = service_name(mount_dir)
         nfs = self._is_nfs(mount_dir)
         if os.path.exists(self._script(mount_dir)):
-            self._service(svc, "onestop", timeout=240 if nfs else 30)
+            self._service(svc, "onestop", timeout=240 if nfs else 90)
         if is_mounted(mount_dir):
             # Through timeout: an umount stuck on a server that's gone can't be waited for
             run(["timeout", "60", "umount", "-N", mount_dir] if nfs
@@ -378,15 +490,14 @@ class RcdMounts:
                 if code not in (0, 124) and is_mounted(m.dir):
                     busy.append(m.dir)
                     continue
-            self._service(svc, "onestop", timeout=240 if kind == "nfs" else 30)
+            self._service(svc, "onestop", timeout=240 if kind == "nfs" else 90)
             self._service(svc, "onestart")
         return busy
 
     def set_network_hook(self, name: str, host: str, port: int, dirs: list[str],
                          starts: list[str], stops: list[str], kind: str,
                          eager: list[str] = ()) -> None:
-        """None: daemon(8) restarts rclone and rclone reconnects by itself; NFS services
-        watch their server themselves."""
+        """None: the services watch their server themselves."""
 
     def mount_soon(self, dirs: list[str]) -> None:
         """Nothing to do: every mount is an always-on service here."""
@@ -448,8 +559,9 @@ class RcdMounts:
         if is_mounted(mount_dir):
             return "mounted"
         if self._running(mount_dir):
-            # An NFS service keeps trying, but the server answered and said no
-            return "failed" if NFS_FAILED in tail(self._logfile(mount_dir), 1) else "connecting"
+            # The service keeps trying, but the server answered and said no
+            last = tail(self._logfile(mount_dir), 1)
+            return "failed" if NFS_FAILED in last or "Fatal error" in last else "connecting"
         if "Fatal error" in tail(self._logfile(mount_dir), 5):
             return "failed"
         return "off"
