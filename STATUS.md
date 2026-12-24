@@ -231,13 +231,13 @@ with the default options shows Mounted, and its folders list and files open in D
 Also confirmed on FreeBSD (reported by the user 2026-12-24): writing to the share, and the
 mount comes back by itself after a reboot. On both VMs a new file belongs to the user
 who made it, and can be deleted; on the GNOME VM the share mounts after a reboot too.
+The VMs came from the same base with the same `/etc/hostid`; the GNOME one got its own
+(docs/guide.md, "Cloned virtual machines"), still there after a reboot.
 Still to check on a FreeBSD VM:
 - a wrong folder shows Failed with the reason in Show log;
 - stop NFS on the server: unmounted within about 40 s, the file manager recovers, and it
   comes back by itself; also Unmount / Mount now, and a busy mount on Apply;
 - the status of rclone mounts still shows Mounted;
-- the two VMs are from the same base and have the same `/etc/hostid`: give the GNOME one its
-  own (docs/guide.md, "Cloned virtual machines"). First try 2026-12-24: unchanged after a reboot.
 
 **SMB mounts failing after a pause (fixed 2026-12-24, all systems):** on the Plasma VM an SMB
 mount showed `Dir.Stat error: ... i/o timeout`. rclone keeps idle SMB connections for a minute
