@@ -1508,6 +1508,14 @@ class BackupDialog(QDialog):
         self.update_warnings()
 
     def last_text(self) -> str:
+        saved = self.backend.backup_settings() or {}
+        if saved.get("enabled") and not self.backend.backup_scheduled():
+            # Saddle Up was uninstalled and installed again
+            return ("Automatic backups are OFF since Saddle Up was reinstalled: click Save "
+                    "to turn them back on.\n" + self.last_backup_text())
+        return self.last_backup_text()
+
+    def last_backup_text(self) -> str:
         state = self.backend.backup_state()
         if not state:
             return "No backup has been made yet."

@@ -398,7 +398,11 @@ def main():
     backend.backup_settings = lambda: {"dir": "/home/alex/Backups/saddle-up", "every": "1d",
                                        "keep": 5, "secrets": True, "enabled": True,
                                        "vault": {"fingerprint": "AB" * 20, "made": "2026-12-23"}}
+    backend.backup_scheduled = lambda: False    # reinstalled: the schedule is gone
+    assert "are OFF" in gui.BackupDialog(win, backend, {}, []).last.text()
+    backend.backup_scheduled = lambda: True
     bdlg = gui.BackupDialog(win, backend, {}, [])
+    assert "OFF" not in bdlg.last.text()
     bdlg.show()
     wait(qapp)
     assert bdlg.passcode_row.isVisible() and "2026-12-23" in bdlg.passcode_state.text()
@@ -417,7 +421,7 @@ def main():
     pdlg.second.setText("correct horse battery")
     assert ok_button.isEnabled() and pdlg.passcode() == "correct horse battery"
     pdlg.close()
-    del backend.backup_settings
+    del backend.backup_settings, backend.backup_scheduled
 
     win.desired.clear()
     win.close()

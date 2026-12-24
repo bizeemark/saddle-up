@@ -96,6 +96,18 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/swcatalog/xml/saddle-up.x
 grep -q '<pkgname>saddle-up</pkgname>' %{buildroot}%{_datadir}/swcatalog/xml/saddle-up.xml
 %{python3} -m unittest discover -s tests
 
+# Removed for good, not upgraded: scheduled backups run the helper, so turn them off
+# (rpm-ostree doesn't run this; there the service's ConditionPathExists skips them)
+%preun cli
+if [ "$1" -eq 0 ] && grep -qs ' %{appdir}/saddle-up-helper ' \
+        /etc/systemd/system/saddle-up-backup.service; then
+    systemctl disable --now saddle-up-backup.timer >/dev/null 2>&1 || :
+    rm -f /etc/systemd/system/saddle-up-backup.timer \
+          /etc/systemd/system/saddle-up-backup.service
+    systemctl daemon-reload >/dev/null 2>&1 || :
+fi
+:
+
 %files
 %{_bindir}/saddle-up
 %{appdir}/saddle-up

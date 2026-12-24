@@ -4,7 +4,9 @@ import base64
 import json
 import os
 import stat
+import subprocess
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -67,6 +69,7 @@ class BackupTests(HelperTestCase):
         self.assertIn("OnCalendar=daily", timer)
         self.assertIn("Persistent=true", timer)
         self.assertIn("saddle-up-helper backup-run", service)
+        self.assertRegex(service, r"ConditionPathExists=/.*/saddle-up-helper\n")
         self.assertIn("systemctl enable saddle-up-backup.timer", self.calls())
         # Turning it off keeps the settings and removes the timer
         self.settings(enabled=False)
@@ -333,6 +336,56 @@ class RcdBackupSchedule(RcdTestCase):
         self.helper("backup-settings", data={
             "dir": os.path.join(self.root, "b"), "enabled": False})
         self.assertFalse(os.path.exists(os.path.join(self.paths.cron_dir, "saddle-up-backup")))
+
+
+
+class UninstallTests(unittest.TestCase):
+    """uninstall.sh with its folders moved into a test root and no need to be root."""
+
+    def run_uninstall(self, helper):
+        root = tempfile.mkdtemp(prefix="saddle-up-uninstall-")
+        self.addCleanup(subprocess.run, ["rm", "-rf", root])
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        text = read(os.path.join(repo, "uninstall.sh"))
+        for path in ("/usr/local/", "/etc/systemd/system"):
+            self.assertIn(path, text)
+            text = text.replace(path, root + path)
+        text = text.replace("$EUID -ne 0", "1 -eq 0")
+        units = os.path.join(root, "etc/systemd/system")
+        crond = os.path.join(root, "usr/local/etc/cron.d")
+        bin_dir = os.path.join(root, "bin")
+        for d in (units, crond, bin_dir):
+            os.makedirs(d)
+        with open(os.path.join(bin_dir, "systemctl"), "w") as f:
+            f.write(f'#!/bin/sh\necho "$@" >> {root}/calls\n')
+        os.chmod(os.path.join(bin_dir, "systemctl"), 0o755)
+        self.schedule = [os.path.join(units, "saddle-up-backup.service"),
+                         os.path.join(units, "saddle-up-backup.timer"),
+                         os.path.join(crond, "saddle-up-backup")]
+        for path in self.schedule:
+            with open(path, "w") as f:
+                f.write(f"ExecStart=/usr/bin/python3 -I {helper} backup-run\n")
+        self.mount = os.path.join(units, "var-mnt-x.mount")
+        open(self.mount, "w").close()
+        self.calls = os.path.join(root, "calls")
+        res = subprocess.run(["bash", "-c", text], capture_output=True, text=True,
+                             env={**os.environ, "PATH": bin_dir + ":" + os.environ["PATH"]})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue(os.path.exists(self.mount))
+        return res.stdout
+
+    def test_backup_schedule_removed(self):
+        for prefix in ("/usr/local", "/var/usrlocal"):      # regular and Atomic Fedora
+            out = self.run_uninstall(prefix + "/libexec/saddle-up/saddle-up-helper")
+            self.assertIn("Scheduled backups are off", out)
+            self.assertEqual([p for p in self.schedule if os.path.exists(p)], [])
+            self.assertIn("disable --now saddle-up-backup.timer", read(self.calls))
+
+    def test_packages_schedule_kept(self):
+        out = self.run_uninstall("/usr/libexec/saddle-up/saddle-up-helper")
+        self.assertNotIn("Scheduled backups", out)
+        self.assertTrue(all(os.path.exists(p) for p in self.schedule))
+        self.assertFalse(os.path.exists(self.calls))
 
 
 if __name__ == "__main__":

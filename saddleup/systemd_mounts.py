@@ -276,11 +276,13 @@ class SystemdMounts:
         """A timer that runs command as root (Persistent: a run missed while the
         computer was off happens soon after it starts)."""
         exec_line = " ".join(shlex.quote(a) for a in command)
+        # Skipped, not failed, once Saddle Up is uninstalled
+        needs = "".join(f"ConditionPathExists={a}\n" for a in command if a.startswith("/"))
         write_file(self._unit(self.BACKUP_UNIT + ".service"), f"""[Unit]
 Description=Saddle Up configuration backup
 After=network-online.target
 Wants=network-online.target
-
+{needs}
 [Service]
 Type=oneshot
 ExecStart={exec_line}

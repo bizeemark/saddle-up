@@ -499,16 +499,32 @@ saddle-up --demo
 
 ## Uninstall
 
-Package install: `sudo dnf remove saddle-up saddle-up-cli` (on Atomic,
-`sudo rpm-ostree uninstall saddle-up`). Source install, FreeBSD included, from the
-downloaded folder:
+**Your mounts keep working** without Saddle Up, with the same settings: they're ordinary
+systemd units (rc.d services on FreeBSD) that run rclone or Linux's NFS client directly. To
+get rid of them too, remove the connections in the app first.
+
+**Scheduled backups stop**, because they run Saddle Up's own helper. Backups already made
+are kept, and so are the backup settings: after installing Saddle Up again, open **More →
+Backups…** and click **Save** to turn them back on.
+
+**Fedora:** `--no-autoremove` keeps rclone, which the mounts need and `dnf` would otherwise
+remove along with the app:
+
+```bash
+sudo dnf remove --no-autoremove saddle-up saddle-up-cli
+```
+
+**Atomic Fedora:** the same goes for rclone here, so layer it by itself in the same step:
+
+```bash
+sudo rpm-ostree uninstall saddle-up --install rclone
+```
+
+**FreeBSD, and Fedora from source:** from the downloaded folder (rclone stays installed):
 
 ```bash
 cd ~/saddle-up && sudo bash uninstall.sh
 ```
-
-Either way this removes the app only. Existing mounts keep working. Remove connections in the app
-first if you want those gone too.
 
 ## How it works
 

@@ -206,6 +206,15 @@ connection. The connection's switch was only in
 the right-click menu and got missed, so it's in the toolbar too. Still to check:
 that it stays off after a reboot, and FreeBSD.
 
+**Uninstalling and scheduled backups (2026-12-24):** mounts don't need Saddle Up, but the
+backup timer / cron entry runs its helper. `uninstall.sh` and the cli package's `%preun`
+(removal only, not upgrades) now remove the schedule, each only if it runs their own copy.
+rpm-ostree doesn't run `%preun` on the system, so the service also has
+`ConditionPathExists` and is skipped (units saved from now on). After reinstalling, the
+Backups window and `backup show` say to save the settings again. The README explains
+keeping rclone (`dnf remove --no-autoremove`). Tested in the sandbox only; to check: a real
+`dnf remove`, `uninstall.sh` on FreeBSD, and the Atomic command in the README.
+
 Next:
 
 1. FreeBSD: the unchecked items above; then a port/pkg, and NFS
