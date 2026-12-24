@@ -238,6 +238,12 @@ def main():
     odlg2.rows["timeo"][1].setValue(150)
     assert "timeo=150" in odlg2.text() and "noatime" in odlg2.text(), odlg2.text()
     assert not odlg2.rows["actimeo"][1].isEnabled()
+    real_system = c.system
+    c.system = lambda: "freebsd"                       # Linux-only options left out, but kept
+    fdlg = gui.NfsOptionsDialog(ndlg2, c.NFS_DEFAULT_OPTS + ",lookupcache=all")
+    assert "lookupcache" not in fdlg.rows and "nodev" not in fdlg.rows
+    assert fdlg.text() == c.NFS_DEFAULT_OPTS + ",lookupcache=all", fdlg.text()
+    c.system = real_system
     odlg2.set_text(c.NFS_TOLERANT_OPTS)
     assert odlg2.text() == c.NFS_TOLERANT_OPTS, odlg2.text()
     odlg2.set_text(c.NFS_DEFAULT_OPTS + ",noatime")

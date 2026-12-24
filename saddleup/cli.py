@@ -198,7 +198,8 @@ class CLI:
                                  + ([] if conn.is_nfs else
                                     [f"refresh {m.refresh}", f"cache {m.cache}"])
                                  + ([c.idle_note(m)] if self.has_idle(conn) else
-                                    [c.startup_note(m)] if conn.is_nfs and m.startup else [])
+                                    [c.startup_note(m)] if conn.is_nfs and m.startup
+                                    and self.has_startup(conn) else [])
                                  + (["encrypted"] if m.crypt else [])
                                  + (["hides encrypted"] if m.hide_crypt else []))
                 say(f"    {STATUS_MARKS.get(st.state, ' ')} {m.dir:<28} ← {m.remote}"

@@ -47,20 +47,22 @@ def remove_file(path: str) -> None:
 
 def is_mounted(path: str) -> bool:
     if c.system() == "freebsd":
-        return path in freebsd_mount_points()
+        # mount_nfs records the folder with links resolved. Only the parent is resolved
+        # here: looking at the folder itself would hang while its NFS server is gone
+        parent, base = os.path.split(path.rstrip("/"))
+        points = freebsd_mount_points()
+        return path in points or os.path.join(os.path.realpath(parent), base) in points
     out = run(["findmnt", "-rn", "-M", path], timeout=10)
     return out.returncode == 0 and bool(out.stdout.strip())
 
 
 def freebsd_mount_points() -> set[str]:
-    """Mount points from FreeBSD's `mount -p` (fstab format: spaces in paths are \\040)."""
-    out = run(["mount", "-p"], timeout=10)
-    points = set()
-    for line in out.stdout.splitlines():
-        fields = line.split()
-        if len(fields) >= 2:
-            points.add(re.sub(r"\\([0-7]{3})", lambda x: chr(int(x.group(1), 8)), fields[1]))
-    return points
+    """Mount points from FreeBSD's plain `mount` ("what on /folder (type, options)").
+    Not `mount -p` or `-v`: those ask every file system for fresh numbers, which hangs
+    while an NFS server is gone."""
+    out = run(["mount"], timeout=10)
+    found = (re.match(r".* on (/.*) \([^()]*\)$", line) for line in out.stdout.splitlines())
+    return {m.group(1) for m in found if m}
 
 
 def lazy_umount_args() -> list[str]:

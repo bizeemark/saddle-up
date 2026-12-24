@@ -32,10 +32,10 @@ GOLDEN = os.path.join(HERE, "golden", "rcd.json")
 
 FREEBSD_STUBS = {
     "service": '#!/bin/bash\necho "service $*" >> "$SADDLEUP_ROOT/calls.log"\n',
-    # FreeBSD's `mount -p`: fstab lines for the folders in $SADDLEUP_MOUNTED
-    "mount": ('#!/bin/bash\n[ "$1" = -p ] || exit 1\n'
+    # FreeBSD's plain `mount`, for the folders in $SADDLEUP_MOUNTED (-p and -v can hang)
+    "mount": ('#!/bin/bash\n[ $# = 0 ] || exit 1\n'
               'while IFS= read -r d; do [ -n "$d" ] && '
-              'printf "aivm:/x\\t%s\\tfusefs.rclone\\trw\\t0 0\\n" "${d// /\\\\040}"; '
+              'printf "aivm:/x on %s (fusefs.rclone, nosuid)\\n" "$d"; '
               'done <<< "$SADDLEUP_MOUNTED"\nexit 0\n'),
     "umount": ('#!/bin/bash\necho "umount $*" >> "$SADDLEUP_ROOT/calls.log"\n'
                'exit "${SADDLEUP_UMOUNT_EXIT:-0}"\n'),
@@ -149,13 +149,15 @@ class GoldenRcd(RcdTestCase):
         self.snapshot("remove", self.helper("remove-connection", "server"))
         out["busy"] = self.steps
 
-        # 4) NFS isn't supported on FreeBSD yet: refused, nothing written
+        # 4) NFS: a service that watches the server and runs mount_nfs
         self.steps, self._seen_calls = [], len(self.calls())
         self.snapshot("prepare nfs", self.helper("prepare-remote", data={
             "name": "nas", "kind": "nfs", "values": {"host": "[::1]", "options": ""}}))
         self.snapshot("apply nfs", self.helper("apply", data={"name": "nas", "mounts": [
-            {"dir": os.path.join(mnt, "media"), "remote": "/mnt/pool/media"}]}))
-        out["nfs-refused"] = self.steps
+            {"dir": os.path.join(mnt, "media"), "remote": "/mnt/pool/media",
+             "read_only": True}]}))
+        self.snapshot("remove nfs", self.helper("remove-connection", "nas"))
+        out["nfs"] = self.steps
         return out
 
     def test_rcd_output_unchanged(self):
@@ -229,6 +231,129 @@ class RcdBehaviour(RcdTestCase):
         self.assertEqual(res.get("installed"), ["rclone"], res)
 
 
+WATCH_STUBS = {
+    # $SU/up: the server answers; $SU/mounted: it's mounted; $SU/busy: something's open
+    "nc": '[ -e "$SU/up" ]',
+    "mount": '[ $# = 0 ] || exit 1; [ -e "$SU/mounted" ] && '
+             'echo "nas:/x on $(cat "$SU/mounted") (nfs)"; exit 0',
+    "mount_nfs": 'echo "mount_nfs $*" >> "$SU/calls"; if [ -e "$SU/deny" ]; then '
+                 'echo "mount_nfs: nmount: /x: Permission denied" >&2; exit 1; fi; '
+                 'for last; do :; done; echo "$last" > "$SU/mounted"',
+    "umount": 'echo "umount $*" >> "$SU/calls"; case "$1" in -N) [ ! -e "$SU/up" ] ;; '
+              '-f) : ;; *) [ ! -e "$SU/busy" ] ;; esac || exit 1; rm -f "$SU/mounted"',
+}
+
+
+class NfsWatchTests(unittest.TestCase):
+    """The NFS service's own shell code, run for real with stand-in tools."""
+
+    def setUp(self):
+        import tempfile
+        tmp = tempfile.TemporaryDirectory(prefix="saddle-up-watch-")
+        self.addCleanup(tmp.cleanup)
+        self.su = tmp.name
+        self.dir = os.path.join(self.su, "mnt", "media")
+        bin_dir = os.path.join(self.su, "bin")
+        os.makedirs(bin_dir)
+        for name, body in WATCH_STUBS.items():
+            with open(os.path.join(bin_dir, name), "w") as f:
+                f.write("#!/bin/sh\n" + body + "\n")
+            os.chmod(os.path.join(bin_dir, name), 0o755)
+        # rc.subr stand-in: `x stop` runs the script's stop_postcmd
+        with open(os.path.join(self.su, "rc.subr"), "w") as f:
+            f.write('load_rc_config() { :; }\nrun_rc_command() { '
+                    '[ "$1" = stop ] && eval "$stop_postcmd"; }\n')
+        self.script = os.path.join(self.su, "svc")
+        text = rcd_mounts.nfs_script_text(
+            "svc", self.script, "nas", Mount(self.dir, "/x"), {"host": "nas"},
+            self.su + "/pid", self.su + "/log", self.su + "/err")
+        for a, b in (("su_wait=10", "su_wait=0.1"), ("su_wait=30", "su_wait=0.1"),
+                     ("PATH=/sbin:/bin:/usr/sbin:/usr/bin:$PATH", ":"),
+                     (". /etc/rc.subr", f". {self.su}/rc.subr")):
+            self.assertIn(a, text)
+            text = text.replace(a, b)
+        with open(self.script, "w") as f:
+            f.write(text)
+        self.env = dict(os.environ, SU=self.su, PATH=bin_dir + ":" + os.environ["PATH"])
+
+    def flag(self, name, on=True):
+        path = os.path.join(self.su, name)
+        open(path, "w").close() if on else os.path.exists(path) and os.remove(path)
+
+    def there(self, name):
+        return os.path.exists(os.path.join(self.su, name))
+
+    def wait(self, check, what):
+        import time
+        end = time.time() + 10
+        while not check():
+            self.assertLess(time.time(), end, what + "\n" + self.text("log"))
+            time.sleep(0.05)
+
+    def text(self, name):
+        return read(os.path.join(self.su, name)) if self.there(name) else ""
+
+    def watch(self):
+        log = open(os.path.join(self.su, "log"), "w")
+        self.addCleanup(log.close)
+        proc = subprocess.Popen(["sh", self.script, "watch"], env=self.env, stdout=log,
+                                stderr=log)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        return proc
+
+    def test_mounts_drops_and_comes_back(self):
+        proc = self.watch()
+        self.wait(lambda: "Waiting for nas" in self.text("log"), "says it waits")
+        self.assertFalse(self.there("calls"))               # nothing tried yet
+        self.flag("up")
+        self.wait(lambda: self.there("mounted"), "mounts once the server answers")
+        self.assertIn("nas:/x " + self.dir, self.text("calls"))
+        self.assertIn("mount_nfs -o nfsv4,minorversion=2,", self.text("calls"))
+        self.flag("up", False)
+        self.wait(lambda: not self.there("mounted"), "unmounts when the server is gone")
+        self.assertIn("umount -N " + self.dir, self.text("calls"))
+        self.assertNotIn("umount " + self.dir, self.text("calls"))     # that would hang
+        self.flag("up")
+        self.wait(lambda: self.there("mounted"), "mounts again")
+        self.assertEqual(self.text("log").count("Mounted nas:/x"), 2)
+        proc.terminate()
+        self.assertEqual(proc.wait(timeout=5), 0)
+
+    def test_refused_mount_is_logged_once(self):
+        self.flag("up")
+        self.flag("deny")
+        self.watch()
+        self.wait(lambda: self.text("calls").count("mount_nfs") > 3, "keeps trying")
+        log = self.text("log")
+        self.assertEqual(log.count("Couldn't mount nas:/x: mount_nfs: nmount"), 1, log)
+        self.assertIn(rcd_mounts.NFS_FAILED, log.splitlines()[-1])
+        self.flag("deny", False)
+        self.wait(lambda: self.there("mounted"), "mounts once it's allowed")
+
+    def test_stop_unmounts(self):
+        def stop():
+            with open(os.path.join(self.su, "mounted"), "w") as f:
+                f.write(self.dir)
+            open(os.path.join(self.su, "calls"), "w").close()
+            subprocess.run(["sh", self.script, "stop"], env=self.env, check=True, timeout=20)
+            self.assertFalse(self.there("mounted"))
+            return self.text("calls").splitlines()
+        os.makedirs(os.path.dirname(self.dir))
+        self.flag("up")
+        self.assertEqual(stop(), ["umount " + self.dir])
+        self.flag("busy")
+        self.assertEqual(stop(), ["umount " + self.dir, "umount -f " + self.dir])
+        self.flag("up", False)
+        self.assertEqual(stop(), ["umount -N " + self.dir])
+
+    def test_other_shells_accept_it(self):
+        for shell in (["dash"], ["busybox", "sh"], ["bash", "--posix"]):
+            if subprocess.run(["which", shell[0]], capture_output=True).returncode == 0:
+                out = subprocess.run([*shell, "-n", self.script], capture_output=True, text=True)
+                self.assertEqual((out.returncode, out.stderr), (0, ""), shell)
+
+
 class RcdUnit(unittest.TestCase):
     def test_service_names(self):
         a, b = rcd_mounts.service_name("/a-b"), rcd_mounts.service_name("/a_b")
@@ -240,10 +365,42 @@ class RcdUnit(unittest.TestCase):
             "saddleup_var_mnt_aivm_"))
 
     def test_mount_p_parsing(self):
-        text = "/dev/ada0p2\t/\tufs\trw\t1 1\naivm:/x\t/var/mnt/my\\040notes\tfusefs\trw\t0 0\n"
+        text = ("/dev/ada0p2 on / (ufs, local, soft-updates)\n"
+                "aivm:/x on y on /var/mnt/my notes (fusefs.rclone)\n"
+                "[fd00::10]:/mnt/pool (old) on /var/mnt/pool (nfs, read-only)\n")
         with mock.patch.object(sysutil, "run",
                                return_value=subprocess.CompletedProcess([], 0, text, "")):
-            self.assertEqual(sysutil.freebsd_mount_points(), {"/", "/var/mnt/my notes"})
+            self.assertEqual(sysutil.freebsd_mount_points(),
+                             {"/", "/var/mnt/my notes", "/var/mnt/pool"})
+
+    def test_nfs_options(self):
+        def opts(text, host="10.0.0.5", ro=False):
+            return rcd_mounts.freebsd_nfs_options({"host": host, "options": text}, ro)
+        self.assertEqual(opts(""), "nfsv4,minorversion=2,timeout=600,retrans=2,nconnect=8,"
+                                   "rsize=131072,wsize=131072,retrycnt=1")
+        self.assertEqual(opts(c.NFS_TOLERANT_OPTS, "fd00::10", True),
+                         "nfsv4,minorversion=2,soft,timeout=30,retrans=1,proto=tcp6,nolockd,"
+                         "retrycnt=1,ro")
+        # nconnect needs 4.1 or 4.2; version 3 keeps its locks here
+        self.assertEqual(opts("vers=3,nconnect=8,noatime"), "nfsv3,noatime,nolockd,retrycnt=1")
+        self.assertEqual(opts("vers=4,nconnect=8"), "nfsv4,retrycnt=1")
+        self.assertEqual(opts("nfsvers=4.1,lookupcache=positive,nodev,fsc,readahead=4"),
+                         "nfsv4,minorversion=1,readahead=4,retrycnt=1")
+        self.assertEqual(opts("vers=4,minorversion=1,proto=rdma"),
+                         "nfsv4,minorversion=1,retrycnt=1")
+
+    def test_nfs_option_list_on_freebsd(self):
+        with mock.patch.object(c, "system", lambda: "freebsd"):
+            keys = {o.key for o in c.nfs_option_specs()}
+            self.assertNotIn("lookupcache", keys)
+            self.assertNotIn("nodev", keys)
+            # Linux-only options in an imported connection are kept, as "other" ones
+            text = c.NFS_DEFAULT_OPTS + ",lookupcache=positive,nodev"
+            known, extra = c.parse_nfs_options(text)
+            self.assertEqual(extra, ["lookupcache=positive", "nodev"])
+            self.assertEqual(c.build_nfs_options(known, extra), text)
+            self.assertFalse(c.has_startup("service", "nfs"))
+        self.assertIn("lookupcache", {o.key for o in c.nfs_option_specs()})
 
     def test_status(self):
         with mock.patch.dict(os.environ, {}, clear=False):
@@ -261,6 +418,10 @@ class RcdUnit(unittest.TestCase):
                 with mock.patch.object(rcd_mounts, "is_mounted", lambda p: False):
                     with mock.patch.object(ms, "_running", lambda p: True):
                         self.assertEqual(ms.status(d), "connecting")
+                        with open(ms._logfile(d), "w") as f:
+                            f.write("x Waiting for nas\nx Couldn't mount nas:/x: denied\n")
+                        self.assertEqual(ms.status(d), "failed")
+                        os.remove(ms._logfile(d))
                     with mock.patch.object(ms, "_running", lambda p: False):
                         self.assertEqual(ms.status(d), "off")
                         with open(ms._logfile(d), "w") as f:

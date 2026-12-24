@@ -229,8 +229,9 @@ def startup_note(m: "Mount") -> str:
 
 def has_startup(mode: str, kind: str) -> bool:
     """Whether Mount at startup applies: mounts made when opened, that is rclone ones
-    on regular Fedora and NFS ones everywhere (Linux mounts NFS itself, Atomic too)."""
-    return kind == "nfs" or mode == "automount"
+    on regular Fedora and NFS ones on any Linux (it mounts NFS itself, Atomic too). On
+    FreeBSD every mount is an always-on service."""
+    return mode == "automount" or (kind == "nfs" and system() != "freebsd")
 
 
 def startup_default(idle: int) -> bool:
@@ -649,8 +650,10 @@ class StorageType:
         return "\n".join(lines) + "\n"
 
 
-# NFS: systemd Type=nfs units, no rclone. Saddle Up adds _netdev, ro and the
-# x-systemd ones itself, so they're dropped from what the user types.
+# NFS: mounted by the system itself, no rclone. Saddle Up adds _netdev, ro and the
+# x-systemd ones itself, so they're dropped from what the user types. Options are saved
+# in Linux's words on every system, so exports and backups work on either; FreeBSD's
+# mount system translates them (rcd_mounts.freebsd_nfs_options).
 NFS_DEFAULT_OPTS = "vers=4.2,hard,timeo=600,retrans=2,nconnect=8,rsize=131072,wsize=131072"
 NFS_TOLERANT_OPTS = "vers=4.2,soft,timeo=30,retrans=1"
 NFS_OPT_RE = re.compile(r"^[a-z0-9_]{1,30}(=[A-Za-z0-9._:/+-]{1,100})?$")
@@ -683,6 +686,7 @@ class NfsOption:
     low: int = 0          # number: allowed range
     high: int = 0
     unit: str = ""
+    linux_only: tuple = ()  # choices FreeBSD doesn't have; ("",) for the whole option
 
 
 _SIZES = ("32768", "65536", "131072", "262144", "524288", "1048576")
@@ -717,12 +721,12 @@ NFS_OPTION_SPECS = [
     NfsOption("actimeo", "Cache file details for", "number", "30",
               help="How long file sizes and dates are remembered before asking the server "
                    "again, in seconds. Lower shows other computers' changes sooner; higher "
-                   "is faster. Unticked: Linux decides (3 to 60 seconds).",
+                   "is faster. Unticked: the system decides (3 to 60 seconds).",
               low=0, high=3600, unit="s"),
     NfsOption("lookupcache", "Remember which files exist", "choice", "positive",
               help="all: remember both found and missing files (fastest). positive: forget "
                    "'missing' answers, so files made elsewhere show up at once. none: always "
-                   "ask the server.", choices=("all", "positive", "none")),
+                   "ask the server.", choices=("all", "positive", "none"), linux_only=("",)),
     NfsOption("nocto", "Skip the open/close check", "flag",
               help="Normally opening a file checks whether another computer changed it. "
                    "Skipping that is faster for files only this computer changes."),
@@ -734,28 +738,52 @@ NFS_OPTION_SPECS = [
     NfsOption("nosuid", "Ignore set-user-ID", "flag",
               help="Programs on the share can't gain other users' rights (a safety option)."),
     NfsOption("nodev", "Ignore device files", "flag",
-              help="Device files on the share don't work (a safety option)."),
+              help="Device files on the share don't work (a safety option).",
+              linux_only=("",)),
     NfsOption("sec", "Security", "choice", "sys",
               help="sys: the server trusts this computer's user IDs (usual at home). krb5, "
                    "krb5i, krb5p: Kerberos sign-in, with checking (i) or encryption (p); "
                    "needs a Kerberos setup.", choices=("sys", "krb5", "krb5i", "krb5p")),
     NfsOption("proto", "Network protocol", "choice", "tcp",
               help="Unticked: tcp, or tcp6 for IPv6 addresses (added for you). rdma is for "
-                   "special high-speed network cards.", choices=("tcp", "tcp6", "rdma")),
+                   "special high-speed network cards.", choices=("tcp", "tcp6", "rdma"),
+              linux_only=("rdma",)),
 ]
-NFS_SPEC_KEYS = {o.key for o in NFS_OPTION_SPECS} | {"hard", "soft"}
+
+
+def nfs_option_specs() -> list[NfsOption]:
+    """The options this system has. On FreeBSD, Linux-only ones are left out here: in
+    saved options they count as "other" ones, so they're kept, and skipped at mounting."""
+    if system() != "freebsd":
+        return NFS_OPTION_SPECS
+    specs = []
+    for o in NFS_OPTION_SPECS:
+        if o.linux_only == ("",):
+            continue
+        text = o.help
+        if o.key == "mode":
+            text += (" On FreeBSD, soft also keeps file locks on this computer, so other "
+                     "computers don't see them.")
+        elif o.key == "nconnect":
+            text += " Used with version 4.1 and 4.2 only."
+        elif o.key == "proto":
+            text = "Unticked: tcp, or tcp6 for IPv6 addresses (added for you)."
+        specs.append(replace(o, help=text, choices=tuple(
+            x for x in o.choices if x not in o.linux_only)))
+    return specs
 
 
 def parse_nfs_options(text: str) -> tuple[dict, list[str]]:
     """Options text -> ({spec key: value, or True for flags}, other options)."""
     known: dict = {}
     extra = []
+    specs = {o.key: o for o in nfs_option_specs()}
     for opt in clean_nfs_options(text).split(",") if text else []:
         key, sep, value = opt.partition("=")
         if key in ("hard", "soft") and not sep:
             known["mode"] = key
-        elif key in NFS_SPEC_KEYS and key not in ("hard", "soft", "mode"):
-            spec = next(o for o in NFS_OPTION_SPECS if o.key == key)
+        elif key in specs and key != "mode":
+            spec = specs[key]
             if spec.kind == "flag" and not sep:
                 known[key] = True
             elif spec.kind != "flag" and sep:
@@ -770,7 +798,7 @@ def parse_nfs_options(text: str) -> tuple[dict, list[str]]:
 def build_nfs_options(known: dict, extra: list[str] | None = None) -> str:
     """The reverse of parse_nfs_options, in the list's order, other options last."""
     out = []
-    for o in NFS_OPTION_SPECS:
+    for o in nfs_option_specs():
         if o.key not in known:
             continue
         value = known[o.key]
@@ -786,7 +814,7 @@ def build_nfs_options(known: dict, extra: list[str] | None = None) -> str:
 def nfs_help_text() -> str:
     """Every option explained, for the terminal."""
     lines = []
-    for o in NFS_OPTION_SPECS:
+    for o in nfs_option_specs():
         name = "hard / soft" if o.kind == "either" else (
             o.key if o.kind == "flag" else f"{o.key}=…")
         lines.append(f"{name:<14} {o.label}. {o.help}")
@@ -892,10 +920,10 @@ STORAGE_TYPES: dict[str, StorageType] = {
                placeholder="IP address or hostname, e.g. 192.168.1.20 (IPv6 needs no brackets)",
                help='The NFS server (TrueNAS, a Linux box), by IP address or name. An IPv6 address works with or without brackets.'),
          Field("options", "NFS options", "nfsopts", required=False, default=NFS_DEFAULT_OPTS,
-               help='How Linux talks to the server. Choose… lists them with checkboxes; anything else can be typed here.')],
+               help='How this computer talks to the server. Choose… lists them with checkboxes; anything else can be typed here.')],
         lambda d: f"NFS · {d.get('host', '')}",
         lambda d: (d.get("host", ""), 2049),
-        note="Mounted by Linux itself (no rclone), so there's no cache or refresh time. "
+        note="Mounted by the system itself (no rclone), so there's no cache or refresh time. "
              "The default options suit a fast, always-on server. Choose… lists every "
              "option with what it does, including a tolerant preset."),
     "b2": StorageType(

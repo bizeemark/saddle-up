@@ -29,6 +29,7 @@ from .. import vault
 from .. import common as c
 from .. import mountsys
 from ..common import Connection, Mount
+from ..sysutil import is_mounted
 
 # Where the root-owned app lives: the RPM's place, then install.sh's
 INSTALL_DIRS = ("/usr/libexec/saddle-up", "/usr/local/libexec/saddle-up")
@@ -405,7 +406,9 @@ class Backend:
     def nfs_exports(host: str) -> list[str]:
         """The server's export list (showmount; NFSv4-only servers may not answer)."""
         try:
-            out = subprocess.run(["showmount", "-e", "--no-headers", host],
+            # FreeBSD's has no --no-headers; the header line is skipped below either way
+            quiet = [] if c.system() == "freebsd" else ["--no-headers"]
+            out = subprocess.run(["showmount", "-e", *quiet, host],
                                  capture_output=True, text=True, timeout=20)
         except FileNotFoundError:
             raise BackendError("showmount isn't installed (it comes with nfs-utils), so "
@@ -452,6 +455,8 @@ class Backend:
     @staticmethod
     def _mounted(path: str) -> bool:
         """Is something mounted there now (from /proc, without setting off an automount)?"""
+        if c.system() == "freebsd":
+            return is_mounted(path)
         try:
             with open("/proc/self/mounts", encoding="utf-8") as f:
                 return any(line.split()[1] == path and line.split()[2] != "autofs"

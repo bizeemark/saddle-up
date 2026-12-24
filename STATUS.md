@@ -62,7 +62,7 @@ Notes from these tests:
   now / Unmount run `pkexec service <svc> onestart|onestop`.
 - A busy mount on Apply: `umount` (not forced) fails, so it keeps running with its old
   settings and is reported busy, as on Linux.
-- NFS connections are refused on FreeBSD for now. Config stays in `/etc/rclone`, same
+- NFS connections were refused on FreeBSD until 2026-12-24. Config stays in `/etc/rclone`, same
   file formats. Installing rclone from the app uses `pkg install -y rclone`.
 - Shared pieces moved to `sysutil` (portable `is_mounted`, `remove_mount_folder` with
   `umount -f` on FreeBSD, `cli_flag_list`, `remote_spec`). `tests/test_golden_systemd.py`
@@ -132,8 +132,8 @@ which can take a while to appear.
 Automatic backups confirmed on the GNOME VM (reported by the user 2026-12-24). Cron doesn't
 catch up on runs missed while the computer was off. Still to confirm on the Plasma VM.
 
-Not checked on FreeBSD yet: the app's own SSH password window on GNOME, and NFS via
-mount_nfs (not built). Open idea: a browsing fallback for computers without the user's own
+Not checked on FreeBSD yet: the app's own SSH password window on GNOME, and NFS (built
+2026-12-24, see below). Open idea: a browsing fallback for computers without the user's own
 SSH login.
 
 **Unmount when idle (built 2026-12-23):** Dolphin on Fedora sometimes shows "Loading
@@ -215,10 +215,25 @@ Backups window and `backup show` say to save the settings again. The README expl
 keeping rclone (`dnf remove --no-autoremove`). Tested in the sandbox only; to check: a real
 `dnf remove`, `uninstall.sh` on FreeBSD, and the Atomic command in the README.
 
+**NFS on FreeBSD (built 2026-12-24, sandbox only):** `rcd_mounts.nfs_script_text`. One rc.d
+script per share; daemon(8) runs the script's own `watch` loop, which probes port 2049 with
+`nc` every 10 s, runs `mount_nfs` (retrycnt=1; refused: again after 30 s, logged once) and
+after 3 misses `umount -N`. Nothing in it needs Saddle Up. Options stay in Linux's words in
+the connection and are translated by `freebsd_nfs_options`. From FreeBSD 15's source:
+`mount -p` and `-v` ask each file system for fresh numbers (MNT_WAIT) and hang on a gone
+server, so `is_mounted` now reads plain `mount` (for rclone mounts too); `nconnect` is refused
+below 4.1; `soft` with version 4 needs `nolockd`. The loop is tested for real under sh with
+stand-in tools (`NfsWatchTests`). To check on a FreeBSD VM:
+- connect to the TrueNAS, browse, apply: Mounted, files list and open, owners look right;
+- a wrong folder shows Failed with the reason in Show log;
+- stop NFS on the server: unmounted within about 40 s, the file manager recovers, and it
+  comes back by itself; also Unmount / Mount now, a busy mount on Apply, and a reboot;
+- the status of rclone mounts still shows Mounted;
+- the two VMs are from the same base: check their `/etc/hostid` differ.
+
 Next:
 
-1. FreeBSD: the unchecked items above; then a port/pkg, and NFS
-   through `mount_nfs`, if wanted.
+1. FreeBSD: the unchecked items above, NFS first; then a port/pkg, if wanted.
 2. Try the scheduled backups for real: checklist 31 confirmed on the desktop
    (2026-12-22: weekly, keep 3, no secrets, folder on an NFS share through a symlinked
    path with a space; Back up now wrote the file and Last backup showed it; the timer's

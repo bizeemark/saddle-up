@@ -325,7 +325,8 @@ def cmd_prepare_remote(data: dict) -> dict:
     if kind == "nfs":
         return {"name": name, "mode": paths.mode(), "rclone_installed": True,
                 "signed_in": nfs_reachable(values["host"]), "user_conf": text,
-                "nfs_utils": bool(shutil.which("mount.nfs")
+                # Part of the base system on FreeBSD
+                "nfs_utils": bool(c.system() == "freebsd" or shutil.which("mount.nfs")
                                   or os.path.exists(paths.root + "/usr/sbin/mount.nfs"))}
     return {"name": name, "mode": paths.mode(), "rclone_installed": bool(rclone_bin),
             "signed_in": remote_works(paths, name) if rclone_bin else None,
@@ -345,6 +346,18 @@ def nfs_reachable(host: str, timeout: float = 5) -> bool:
 def nfs_listable(mount_dir: str) -> bool:
     """Can the mounted share be listed (with a time limit: a hard mount can hang)?"""
     return run(["timeout", "15", "ls", "-A", mount_dir], timeout=30).returncode == 0
+
+
+def nfs_came_up(mount_dir: str, wait: float = 15) -> bool:
+    """After an apply: does the share work? On Linux, looking in the folder mounts it; on
+    FreeBSD its service has just been started and takes a moment."""
+    if c.system() == "freebsd":
+        end = time.monotonic() + wait
+        while not is_mounted(mount_dir):
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.5)
+    return nfs_listable(mount_dir)
 
 
 def remote_works(paths: Paths, name: str) -> bool:
@@ -545,7 +558,7 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
     if eager and result["key_ok"]:
         ms.mount_soon(eager)
     if active and result["key_ok"] and kind == "nfs":
-        result["readable"] = nfs_listable(active[0].dir)
+        result["readable"] = nfs_came_up(active[0].dir)
     elif active and result["key_ok"]:
         out = run([rclone_bin, "--config", paths.conf(name), "lsf", "--max-depth", "1",
                    f"{name}:{active[0].remote}"], timeout=30)
@@ -914,7 +927,9 @@ def nfs_test(paths: Paths, name: str) -> dict:
         if not works or not m.active:
             folders.append({"dir": m.dir, "remote": m.remote, "ok": None})
             continue
-        ok = nfs_listable(m.dir) and is_mounted(m.dir)
+        # FreeBSD: checked first, or this would list the empty folder under it
+        ok = (c.system() != "freebsd" or is_mounted(m.dir)) \
+            and nfs_listable(m.dir) and is_mounted(m.dir)
         error = ""
         if not ok:
             log = mountsys.current(paths).logs(m.dir, 5, short=True).strip().splitlines()

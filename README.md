@@ -7,10 +7,10 @@ machines and storage services show up as ordinary folders on your computer. Ther
 terminal version, `saddle-up-cli`. It mounts:
 
 - **SSH / SFTP:** another PC, a NAS, anything you can SSH into
-- **SMB**, **WebDAV / Nextcloud** and **NFS** shares (NFS on Fedora only)
+- **SMB**, **WebDAV / Nextcloud** and **NFS** shares
 - **Google Drive**, **OneDrive**, **Dropbox**, **S3-compatible** storage and **Backblaze B2**
 
-NFS uses Linux's own client; everything else uses [rclone](https://rclone.org).
+NFS uses the system's own client; everything else uses [rclone](https://rclone.org).
 
 **[Install it](#install)** · [Using it](#using-it) · [Terminal version](#in-a-terminal-saddle-up-cli)
 
@@ -111,7 +111,8 @@ read-only.
 ### FreeBSD
 
 Newer than the Fedora version, and tested on FreeBSD 15.2 with KDE Plasma and GNOME (both
-on X11). You need a working desktop first. NFS connections aren't supported on FreeBSD yet.
+on X11). You need a working desktop first. NFS connections are new there and not yet tried
+on a real FreeBSD system; see [NFS on FreeBSD](#nfs-on-freebsd).
 
 1. As root (`su -`), install what the installer needs:
 
@@ -143,7 +144,7 @@ cd ~/saddle-up && git pull && sudo bash install.sh
 ```
 
 Mounts are always-on rc.d services (`/usr/local/etc/rc.d/saddleup_*`), started at boot and
-restarted if rclone stops.
+restarted if rclone stops (NFS ones watch the server instead).
 
 ### Terminal version only
 
@@ -350,11 +351,11 @@ terminal: `saddle-up-cli rename OLD NEW`, or change the name in `saddle-up-cli e
 
 ### NFS shares
 
-**New connection → NFS share** mounts NFS exports with Linux's own NFS client (no
+**New connection → NFS share** mounts NFS exports with the system's own NFS client (no
 rclone): give the server address (IPv6 with or without brackets) and the NFS options.
 The default is `vers=4.2,hard,timeo=600,retrans=2,nconnect=8,rsize=131072,wsize=131072`
 (`proto=tcp6` is added for IPv6 addresses); Saddle Up adds `_netdev`, `ro` and the systemd
-parts itself. Each mount is a plain `.mount` + `.automount` unit (on Atomic Fedora too)
+parts itself. On Fedora, each mount is a plain `.mount` + `.automount` unit (on Atomic Fedora too)
 that mounts when opened and stays mounted. The network check mounts the shares while the
 server answers on port 2049 and force-unmounts them when it doesn't, so a `hard` mount to
 a server that's gone doesn't freeze file managers. **Browse** lists the server's exports
@@ -366,6 +367,22 @@ as a checkbox (with a box for its value where it takes one: version, timeout, re
 connections, block sizes, cache times…), presets for *Fast, always-on server* and
 *Tolerant*, a box for anything else, and the resulting options. Hover over an option or
 press its **?** for what it does; **What do these mean?** explains them all.
+
+#### NFS on FreeBSD
+
+Each share is an rc.d service, mounted at startup with FreeBSD's `mount_nfs`. The service
+checks every 10 seconds that the server answers on port 2049. After three misses in a row
+(about half a minute) it unmounts the share by force, so programs that look in the folder
+don't stay frozen, and mounts it again when the server is back. As on Fedora, anything
+still being written when the server disappears can be lost.
+
+- **Options** are kept in Linux's words, so exports and backups work on both systems, and
+  turned into FreeBSD's when mounting (`vers=4.2` becomes `nfsv4,minorversion=2`, `timeo`
+  becomes `timeout`). Linux-only ones, such as `lookupcache`, are skipped.
+- **File locks** aren't shared with other computers when you use `soft` or NFS version 3.
+- **Cloned virtual machines:** NFS version 4 tells computers apart by `/etc/hostid`, so two
+  FreeBSD machines with the same one can disturb each other's mounts. To give a clone its
+  own, as root: `uuidgen > /etc/hostid`, then restart.
 
 **Moving NFS script mounts in:** NFS `.mount` units that Saddle Up didn't write (e.g. from
 `installer-nfs-mounts-install-and-network-setup-ipv6-p2p.sh`) show a blue banner, "N NFS
@@ -500,7 +517,7 @@ saddle-up --demo
 ## Uninstall
 
 **Your mounts keep working** without Saddle Up, with the same settings: they're ordinary
-systemd units (rc.d services on FreeBSD) that run rclone or Linux's NFS client directly. To
+systemd units (rc.d services on FreeBSD) that run rclone or the system's NFS client directly. To
 get rid of them too, remove the connections in the app first.
 
 **Scheduled backups stop**, because they run Saddle Up's own helper. Backups already made

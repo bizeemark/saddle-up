@@ -180,7 +180,7 @@ class NfsOptionsDialog(QDialog):
         self.extra = QLineEdit(",".join(extra))
         self.preview = QLabel()
         grid = QFormLayout()
-        for o in c.NFS_OPTION_SPECS:
+        for o in c.nfs_option_specs():
             box = QCheckBox(o.label)
             box.setToolTip(o.help)
             value: QWidget | None = None
@@ -241,9 +241,12 @@ class NfsOptionsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         help_buttons(buttons, lambda: show_help(
             self, "NFS options", [(f"{o.label} ({o.key if o.kind != 'either' else 'hard / soft'})",
-                                   o.help) for o in c.NFS_OPTION_SPECS],
+                                   o.help) for o in c.nfs_option_specs()],
             "Ticked options are used; the ones Saddle Up manages itself (_netdev, ro, the "
-            "x-systemd ones) are left out. Hover over any option for the same help."))
+            "x-systemd ones) are left out. Hover over any option for the same help."
+            + (" They're saved in Linux's words, so exports and backups work on both, and "
+               "turned into FreeBSD's when mounting; Linux-only ones are skipped."
+               if c.system() == "freebsd" else "")))
         layout = QVBoxLayout(self)
         layout.addLayout(presets)
         layout.addLayout(grid)
@@ -278,7 +281,7 @@ class NfsOptionsDialog(QDialog):
 
     def _update(self, *_):
         try:
-            self.preview.setText(f"<tt>{self.text() or '(Linux defaults)'}</tt>")
+            self.preview.setText(f"<tt>{self.text() or '(the defaults)'}</tt>")
         except c.ValidationError as e:
             self.preview.setText(f"<span style='color:{status_colour("failed")}'>{e}</span>")
 
@@ -1925,7 +1928,10 @@ class MainWindow(QMainWindow):
             starts = {m.startup for m in self.desired.get(conn.name, [])}
             when = ("at startup" if starts == {True} else "at startup or when opened"
                     if True in starts else "when opened")
-            mode = (f"mounted by Linux {when}, stays mounted while {conn.host} can be "
+            who = "Linux"
+            if not c.has_startup(self.backend.mode(), conn.kind):
+                who, when = "FreeBSD", "at startup"
+            mode = (f"mounted by {who} {when}, stays mounted while {conn.host} can be "
                     "reached; options "
                     # A space after each comma, so the option list can wrap too
                     + ", ".join((conn.details.get("options") or c.NFS_DEFAULT_OPTS).split(",")))
@@ -2031,7 +2037,8 @@ class MainWindow(QMainWindow):
             opts = ", ".join(filter(None, ["read-only" if m.read_only else "read/write"] + (
                 [] if conn.is_nfs else [f"refresh {m.refresh}", f"cache {m.cache}"]) + [
                                            c.idle_note(m) if on_demand else
-                                           c.startup_note(m) if conn.is_nfs else "",
+                                           c.startup_note(m) if conn.is_nfs and c.has_startup(
+                                               self.backend.mode(), conn.kind) else "",
                                            "encrypted" if m.crypt else "",
                                            "hides encrypted" if m.hide_crypt else ""]))
             status = self.statuses.get(m.dir)
