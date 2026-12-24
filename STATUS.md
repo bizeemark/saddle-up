@@ -229,9 +229,9 @@ below 4.1; `soft` with version 4 needs `nolockd`. The loop is tested for real un
 stand-in tools (`NfsWatchTests`). Confirmed on the Plasma VM (2026-12-24): a TrueNAS share
 with the default options shows Mounted, and its folders list and files open in Dolphin.
 Also confirmed on FreeBSD (reported by the user 2026-12-24): writing to the share, and the
-mount comes back by itself after a reboot.
+mount comes back by itself after a reboot. On the Plasma VM a new file belongs to the user
+who made it, and can be deleted.
 Still to check on a FreeBSD VM:
-- new files' owners look right;
 - a wrong folder shows Failed with the reason in Show log;
 - stop NFS on the server: unmounted within about 40 s, the file manager recovers, and it
   comes back by itself; also Unmount / Mount now, and a busy mount on Apply;
