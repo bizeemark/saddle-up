@@ -5,7 +5,45 @@ The numbered "README checklist" steps mentioned below are now in
 The README is now short; the details it used to hold are in [docs/guide.md](docs/guide.md) and
 [docs/development.md](docs/development.md).
 
-## Where we left off (2026-12-22, picking up next on the desktop)
+## Where we left off (2026-12-24, picking up next on the desktop)
+
+Everything is pushed; the last code change is `8076b5e`. The dated notes further down have the
+details of each point.
+
+**Waiting for the user to try (first thing to ask about):** `8076b5e`, SSH, SMB and cloud
+mounts on FreeBSD letting go when the server disappears. On the FreeBSD GNOME VM:
+1. `cd ~/saddle-up && git pull && sudo bash install.sh`, with Saddle Up closed.
+2. Edit each existing SSH/SMB/cloud connection, save unchanged, Apply (or restart the VM if a
+   mount is busy): only then do they get the new service.
+3. Open an SSH mount in Files, then tick Disconnect on the VM's network device in Proxmox.
+   Expected: Connecting within about a minute (about two if the server ignores pings), and
+   Files stops loading, perhaps only in a new window.
+4. Reconnect: Mounted again within about a minute.
+
+If it fails, ask for the newest lines of Show log. It was only run on Linux, with real rclone
+and a frozen sshd; FreeBSD's own `daemon`, `ping`, `nc` and `umount -f` weren't part of that.
+
+**Confirmed by the user on 2026-12-24:**
+- FreeBSD: NFS (open, write, file owners, after a restart, and letting go when the network is
+  cut), SMB, and scheduled backups on both VMs.
+- Ubuntu 26.04 GNOME VM: NFS, SMB, SSH, Google Drive, and backup and restore with a passcode.
+
+**Not checked yet:**
+- FreeBSD: NFS mounting again once the network is back; a wrong NFS folder showing Failed;
+  Unmount / Mount now and a busy mount on Apply with NFS; the app's SSH password window on GNOME.
+- Ubuntu: losing the network, a scheduled backup, GNOME's file picker, uninstall.
+- Debian 13, and `--cli-only` on older Debian and Ubuntu: not tried at all.
+- COPR builds of the 2026-12-24 commits: not looked at.
+
+**Ideas, not promised:** a .deb with an apt repository; a FreeBSD port/pkg.
+
+**Working rules:** commit on master and push right after each commit (each push starts a COPR
+build). The repo is public, so no real names, addresses or host names in it. On GitHub, don't
+say that one system's version is newer than another's. Run `tests/test_*.py` in parallel, plus
+`tests/smoke_gui.py` with `QT_QPA_PLATFORM=offscreen`, then
+`git checkout -- docs/screenshots/add-mount.png` (the smoke test redraws it).
+
+## Earlier: where we left off (2026-12-22)
 
 Built on the laptop today (all pushed, COPR builds green up to 1.0.0-21 or later):
 
