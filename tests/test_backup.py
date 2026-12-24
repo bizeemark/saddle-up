@@ -300,6 +300,21 @@ class BackupValidation(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 vault.unlock(broken, PASSCODE)
 
+    def test_vaults_from_before_still_open(self):
+        """Until 2026-12-24 the secret half was a key with GnuPG's own passphrase."""
+        with vault._home() as home:
+            vault._gpg(home, ["--quick-generate-key", "old", "rsa2048", "cert,encr", "never"],
+                       passcode=PASSCODE)
+            public = vault._gpg(home, ["--armor", "--export"]).decode()
+            secret = vault._gpg(home, ["--armor", "--export-secret-keys"],
+                                passcode=PASSCODE).decode()
+        self.assertTrue(secret.startswith(vault.SECRET_BEGIN))
+        key = vault.check_key({"public": public, "secret": secret, "made": "2026-12-23"})
+        box = vault.lock(key, b"hello")
+        self.assertEqual(vault.unlock(box, PASSCODE), b"hello")
+        with self.assertRaises(vault.WrongPasscode):
+            vault.unlock(box, "not the passcode")
+
     def test_a_key_its_passcode_cannot_open_is_replaced(self):
         """GnuPG makes one now and then; a backup locked with it could never be restored."""
         good = test_key()

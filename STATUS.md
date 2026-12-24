@@ -269,12 +269,16 @@ wanted: a .deb with an apt repository.
   rclone.org's 1.76.1 .deb there (pinned SHA-256 in helper.py: bump `RCLONE_DEB` and the
   checksums together). apt won't update it by itself. Confirmed on the VM (reported by the user
   2026-12-24): SSH and Google Drive mounts work after the update and a restart.
-- Backups on the VM: the right passcode was refused when restoring, for two passcodes. GnuPG
-  2.4.8 now and then exports a key that can never be opened again ("Bad passphrase"; several
-  in about 1300 keys made here). `vault.make_key` now tries each new key like a restore would
-  and makes another if it fails. Backups locked with a bad key can't be recovered. Two in a
-  row is unlikely at that rate, so the VM may have another cause: also added "Show passcode"
-  boxes and a question when closing Backups with an unsaved new passcode. To confirm on the VM.
+- Backups on the VM: the right passcode was refused when restoring, for every key (the user's
+  retry 2026-12-24 failed 5 new keys in a row). GnuPG 2.4.8 there can't use its default curve
+  keys after exporting and importing them; here it happened to a few keys in a thousand, and
+  the exported keys were sound when decrypted by hand. Not the CPU, S2K count, libgcrypt
+  version or passcode; bare curve keys failed 14 of 14 in /tmp and 0 of 14 in
+  /run/user, cause not found. `vault.py` now makes RSA-3072 keys and encrypts the secret half with
+  the passcode as a plain message, so gpg-agent never handles the passcode; `make_key` tries
+  each new key like a restore would. Old backups still open as before. Also "Show passcode"
+  boxes, and closing Backups asks before dropping an unsaved new passcode. To confirm on the
+  VM: a new passcode, Back up now, then restore.
 - Add mount: a local folder ending in `/` now means "inside here": the remote folder's name
   is added and follows the selection.
 

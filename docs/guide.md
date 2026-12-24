@@ -279,9 +279,10 @@ helper. Anyone with a copy of a backup can still try to guess it, so pick a long
 and the files are saved readable only by you.
 
 Without Saddle Up, a backup's secrets open with plain `gpg`: save its `vault.key` and
-`vault.data` values to files, then `gpg --import key.asc` and `gpg --decrypt data.asc`
-(it asks for the passcode). Backups made before the passcode, with their secrets
-unlocked, still restore.
+`vault.data` values to files, then run `gpg --decrypt key.asc | gpg --import` (it asks for
+the passcode) and `gpg --decrypt data.asc`. In backups from before December 24, 2026, use
+`gpg --import key.asc` for the first step. Backups made before the passcode, with their
+secrets unlocked, still restore.
 
 **More → Restore from backup…** picks a backup file. One with secrets restores the ticked
 connections exactly (SSH connections reuse their old key, so the remote must still accept

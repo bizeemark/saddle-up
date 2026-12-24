@@ -3,13 +3,18 @@ root helper uses it.
 
 It's GnuPG with a key pair made for backups. The public half locks: it's kept in
 /etc/rclone, so the scheduled backup (root, nobody at the keyboard) can lock each new
-backup's secrets without the passcode. The secret half unlocks, and is itself protected
-by the passcode the user picked; every backup carries a copy of it, so one backup file
+backup's secrets without the passcode. The secret half unlocks, and is itself encrypted
+with the passcode the user picked; every backup carries a copy of it, so one backup file
 and the passcode are all a restore needs, on any computer.
 
+The keys are RSA, and the secret half is an ordinary passcode-encrypted message. Until
+2026-12-24 (still read here) it was a curve key with GnuPG's own passphrase on it. GnuPG
+2.4.8 can't always use such a key after importing it: it refused the right passphrase for a
+few keys in a thousand, and on one Ubuntu VM for every one.
+
 Every GnuPG call gets its own throwaway home folder, so nothing touches the user's or
-root's own keyrings. Without Saddle Up, a vault opens with plain gpg: import the
-"key" block, then decrypt the "data" block with the passcode.
+root's own keyrings. Without Saddle Up, a vault opens with plain gpg: decrypt the "key"
+block with the passcode, import what comes out, then decrypt the "data" block.
 """
 
 from __future__ import annotations
@@ -60,9 +65,16 @@ def validate_passcode(passcode) -> str:
 
 @contextlib.contextmanager
 def _home():
-    """A throwaway GnuPG home folder (short path: GnuPG puts its sockets in it)."""
-    home = tempfile.mkdtemp(prefix="saddle-up-gpg-", dir="/tmp" if os.path.isdir("/tmp")
-                            else None)
+    """A throwaway GnuPG home folder (short path: GnuPG puts its sockets in it). In
+    memory where the login session has a folder for that: a bare key passes through it."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    try:
+        own = os.path.isabs(runtime) and os.stat(runtime).st_uid == os.geteuid() \
+            and os.access(runtime, os.W_OK)
+    except OSError:
+        own = False
+    home = tempfile.mkdtemp(prefix="saddle-up-gpg-", dir=runtime if own else
+                            "/tmp" if os.path.isdir("/tmp") else None)
     try:
         os.chmod(home, 0o700)
         yield home
@@ -101,7 +113,8 @@ def _gpg(home: str, args: list[str], data: bytes = b"", passcode: str | None = N
             os.close(fd)
     if out.returncode != 0:
         err = out.stderr.decode("utf-8", "replace")
-        if "Bad passphrase" in err or "No passphrase given" in err:
+        if any(text in err for text in ("Bad passphrase", "No passphrase given",
+                                        "Bad session key")):
             raise WrongPasscode("That passcode doesn't unlock these secrets.")
         lines = [ln.removeprefix("gpg: ") for ln in err.strip().splitlines()]
         raise ValidationError("GnuPG failed: " + ("; ".join(lines[-2:]) or
@@ -128,9 +141,8 @@ def make_key(passcode: str) -> dict:
     """A new key pair for backups, its secret half protected by passcode:
     {"public", "secret", "fingerprint", "made"}. Takes a few seconds.
 
-    About one in a few hundred keys GnuPG 2.4 makes and exports can never be opened again:
-    the right passcode gets "Bad passphrase". So each one is tried first, the way a
-    restore would, and replaced if it fails."""
+    Each one is tried first, the way a restore would, and replaced if it fails: a backup
+    that can't be opened again is worse than none."""
     passcode = validate_passcode(passcode)
     probe = b"Saddle Up"
     for _ in range(KEY_TRIES):
@@ -148,13 +160,17 @@ def make_key(passcode: str) -> dict:
 
 def _make_key(passcode: str) -> dict:
     with _home() as home:
-        _gpg(home, ["--quick-generate-key", USER_ID, "future-default", "default", "never"],
-             passcode=passcode)
+        # No passphrase of its own ("" also keeps GnuPG from asking for one)
+        # and RSA, not GnuPG's default curves: those can fail to import (see above)
+        _gpg(home, ["--quick-generate-key", USER_ID, "rsa3072", "cert,encr", "never"],
+             passcode="")
         listing = _gpg(home, ["--with-colons", "--list-secret-keys"]).decode()
         fpr = next(ln.split(":")[9] for ln in listing.splitlines() if ln.startswith("fpr:"))
         public = _gpg(home, ["--armor", "--export", fpr]).decode("ascii")
-        secret = _gpg(home, ["--armor", "--export-secret-keys", fpr],
-                      passcode=passcode).decode("ascii")
+        bare = _gpg(home, ["--armor", "--export-secret-keys", fpr], passcode="")
+        secret = _gpg(home, ["--armor", "--symmetric", "--cipher-algo", "AES256",
+                             "--s2k-mode", "3", "--s2k-digest-algo", "SHA512",
+                             "--s2k-count", "65011712"], bare, passcode=passcode).decode("ascii")
     return {"public": public, "secret": secret, "fingerprint": fpr,
             "made": time.strftime("%Y-%m-%d")}
 
@@ -165,12 +181,15 @@ def check_key(key) -> dict:
     if not isinstance(key, dict):
         raise ValidationError("No passcode key was given.")
     public, secret = key.get("public"), key.get("secret")
-    for block, begin in ((public, PUBLIC_BEGIN), (secret, SECRET_BEGIN)):
-        if (not isinstance(block, str) or len(block) > MAX_KEY
-                or not block.lstrip().startswith(begin)):
+    for block, begins in ((public, PUBLIC_BEGIN), (secret, (MESSAGE_BEGIN, SECRET_BEGIN))):
+        if (not isinstance(block, str) or len(block) > MAX_KEY or not block.isascii()
+                or not block.lstrip().startswith(begins)):
             raise ValidationError("The passcode key is damaged: set the passcode again.")
     with _home() as home:
-        kinds = [_key_info(home, public), _key_info(home, secret)]
+        kinds = [_key_info(home, public)]
+        # A passcode-encrypted half can't be looked into here: make_key tried it
+        kinds.append(("sec", kinds[0][1]) if secret.lstrip().startswith(MESSAGE_BEGIN)
+                     else _key_info(home, secret))
     if [k for k, _ in kinds] != ["pub", "sec"] or kinds[0][1] != kinds[1][1]:
         raise ValidationError("The passcode key's two halves don't match: set the "
                               "passcode again.")
@@ -194,7 +213,7 @@ def lock(key: dict, plain: bytes) -> dict:
 def check_vault(vault) -> dict:
     if (not isinstance(vault, dict) or vault.get("kind") != KIND
             or not isinstance(vault.get("key"), str)
-            or not vault["key"].lstrip().startswith(SECRET_BEGIN)
+            or not vault["key"].lstrip().startswith((MESSAGE_BEGIN, SECRET_BEGIN))
             or not isinstance(vault.get("data"), str)
             or not vault["data"].lstrip().startswith(MESSAGE_BEGIN)):
         raise ValidationError("The backup's locked secrets are damaged.")
@@ -207,5 +226,8 @@ def unlock(vault: dict, passcode: str) -> bytes:
     if not isinstance(passcode, str) or not passcode:
         raise WrongPasscode("Type the passcode the backup's secrets were locked with.")
     with _home() as home:
-        _gpg(home, ["--import"], vault["key"].encode("ascii"), passcode=passcode)
+        key = vault["key"].encode("ascii")
+        if vault["key"].lstrip().startswith(MESSAGE_BEGIN):
+            key, passcode = _gpg(home, ["--decrypt"], key, passcode=passcode), ""
+        _gpg(home, ["--import"], key, passcode=passcode)
         return _gpg(home, ["--decrypt"], vault["data"].encode("ascii"), passcode=passcode)
