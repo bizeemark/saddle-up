@@ -228,11 +228,13 @@ server, so `is_mounted` now reads plain `mount` (for rclone mounts too); `nconne
 below 4.1; `soft` with version 4 needs `nolockd`. The loop is tested for real under sh with
 stand-in tools (`NfsWatchTests`). Confirmed on the Plasma VM (2026-12-24): a TrueNAS share
 with the default options shows Mounted, and its folders list and files open in Dolphin.
+Also confirmed on FreeBSD (reported by the user 2026-12-24): writing to the share, and the
+mount comes back by itself after a reboot.
 Still to check on a FreeBSD VM:
-- owners look right, and writing works;
+- new files' owners look right;
 - a wrong folder shows Failed with the reason in Show log;
 - stop NFS on the server: unmounted within about 40 s, the file manager recovers, and it
-  comes back by itself; also Unmount / Mount now, a busy mount on Apply, and a reboot;
+  comes back by itself; also Unmount / Mount now, and a busy mount on Apply;
 - the status of rclone mounts still shows Mounted;
 - the two VMs are from the same base: check their `/etc/hostid` differ.
 
