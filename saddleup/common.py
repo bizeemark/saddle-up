@@ -133,6 +133,9 @@ class Paths:
         self.cache_base = r + "/var/cache"
         self.ostree_flag = r + "/run/ostree-booted"
         self.mount_helper = r + "/usr/sbin/mount.rclone"
+        # Ubuntu's AppArmor rules for FUSE mounts, and the file it keeps for local additions
+        self.fuse_profile = r + "/etc/apparmor.d/fusermount3"
+        self.fuse_local = r + "/etc/apparmor.d/local/fusermount3"
         # FreeBSD: one rc.d script per mount, its log, and its supervisor's pid file
         self.rc_dir = r + "/usr/local/etc/rc.d"
         self.log_dir = r + "/var/log/saddle-up"
@@ -396,7 +399,8 @@ def default_mount_dir(name: str, remote: str, remote_home: str | None,
     parent = (base or LOCAL_BASE).rstrip("/")
     remote = remote.rstrip("/") or "/"
     if remote == "/" or (remote_home and remote == remote_home.rstrip("/")):
-        return f"{parent}/{name}"
+        # The connection's own folder already has its name: not nas/nas
+        return parent if posixpath.basename(parent) == name else f"{parent}/{name}"
     leaf = posixpath.basename(remote)
     leaf = re.sub(r"[^A-Za-z0-9._@+-]", "-", leaf) or name
     return f"{parent}/{leaf}"

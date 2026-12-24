@@ -245,7 +245,7 @@ dead connections itself. Existing SMB mounts need an Apply to get it. That share
 been refusing the VM's address on the TrueNAS. Confirmed on the Plasma VM (reported by the
 user 2026-12-24): the TrueNAS SMB share works on FreeBSD.
 
-**Debian and Ubuntu (built 2026-12-24, not yet installed on a real system):** `install.sh` and
+**Debian and Ubuntu (built 2026-12-24; installed on an Ubuntu 26.04 GNOME VM the same day):** `install.sh` and
 the helper's `ensure-deps` use apt when `/etc/debian_version` exists; messages name
 `nfs-common`. The mounts are the same systemd units as on Fedora. The window needs PySide6
 packages: Debian 13 and Ubuntu 26.04 have them, Debian 12 and Ubuntu 24.04 don't
@@ -255,6 +255,14 @@ mount options, mounts, reads and writes, and works over SMB to Samba 4.23, also 
 pause. To test on a VM: a full install, SSH/NFS/SMB mounts, a reboot, losing the network,
 backups, GNOME's file picker, uninstall, and Google Drive sign-in with rclone 1.60. Later, if
 wanted: a .deb with an apt repository.
+- On the VM: NFS works (user). SMB failed with `fusermount: mount failed: Permission denied`:
+  Ubuntu's AppArmor profile `/etc/apparmor.d/fusermount3` allows FUSE mounts only in /mnt,
+  /media, /tmp and home folders. `SystemdMounts.allow_fuse` now adds rules for exactly our
+  rclone mount folders to `/etc/apparmor.d/local/fusermount3` and reloads the profile (on
+  apply, remove, and `fix-permissions`, which install.sh runs). The rules compile with
+  Ubuntu's parser; to confirm on the VM: the SMB mount works after an update.
+- Add mount: a local folder ending in `/` now means "inside here": the remote folder's name
+  is added and follows the selection.
 
 Next:
 

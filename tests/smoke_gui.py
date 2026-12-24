@@ -106,6 +106,20 @@ def main():
     assert dlg.local.text() == "/var/mnt/scripts", dlg.local.text()
     assert "scripts" in dlg.target_label.text()
     shot(dlg, "add-mount.png")
+    # A typed folder ending in / is where the mount goes: the remote's name is added
+    dlg.local.setText("/srv/laptop/")
+    dlg.local.textEdited.emit("/srv/laptop/")
+    dlg.local.editingFinished.emit()
+    assert dlg.local.text() == "/srv/laptop/scripts", dlg.local.text()
+    dlg.folders.setCurrentRow(0)
+    first = dlg.folders.item(0).text()
+    assert dlg.local.text() == f"/srv/laptop/{first}", dlg.local.text()
+    # Without the slash it's the mount's own folder, and stays as typed
+    dlg.local.setText("/srv/other")
+    dlg.local.textEdited.emit("/srv/other")
+    dlg.local.editingFinished.emit()
+    dlg.folders.setCurrentRow(1)
+    assert dlg.local.text() == "/srv/other", dlg.local.text()
     dlg.close()
 
     # Unsaved changes flow

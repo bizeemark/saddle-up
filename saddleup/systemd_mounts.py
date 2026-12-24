@@ -10,13 +10,20 @@ remote is reachable and stops them when it isn't.
 from __future__ import annotations
 
 import os
+import re
 import shlex
+import shutil
 import subprocess
 
 from . import common as c
 from .common import Mount, Paths
 from .sysutil import (cli_flags, is_mounted, mount_spec, remove_file, remove_mount_folder,
                       run, write_file)
+
+
+FUSE_BEGIN = "# BEGIN Saddle Up (rewritten by the app: edit outside these lines)"
+FUSE_END = "# END Saddle Up"
+FUSE_BLOCK_RE = re.compile(r"^# BEGIN Saddle Up\b.*?^# END Saddle Up\n?", re.M | re.S)
 
 
 def systemctl(*args: str, timeout: int = 60) -> subprocess.CompletedProcess:
@@ -204,7 +211,48 @@ class SystemdMounts:
             remove_file(self._unit(unit))
         return remove_mount_folder(mount_dir)
 
+    def allow_fuse(self) -> None:
+        """Ubuntu's AppArmor profile lets fusermount3 mount only in /mnt, /media, /tmp and
+        home folders, so rclone mounts in /var/mnt fail with "Permission denied". Allow
+        exactly the folders our mounts use, in the profile's file for local additions
+        (between our two marker lines; anything else in it is kept)."""
+        paths = self.paths
+        if not (os.path.exists(paths.fuse_profile) and shutil.which("apparmor_parser")):
+            return
+        rules = []
+        for name in c.connection_names(paths):
+            if c.info_kind(paths, name) == "nfs":
+                continue
+            for m in c.read_mounts(paths, name)[0]:
+                # AppArmor sees the real path. Only the parent is resolved: looking at the
+                # folder itself could mount it
+                real = os.path.join(os.path.realpath(os.path.dirname(m.dir)),
+                                    os.path.basename(m.dir))
+                if m.active and c.MOUNT_DIR_RE.match(real):
+                    rules += [f"mount fstype={{fuse,fuse.*}} options=(nosuid,nodev) options in "
+                              "(ro,rw,noatime,dirsync,nodiratime,noexec,sync) -> "
+                              f'"{real}/",', f'umount "{real}/",']
+        old = ""
+        if os.path.exists(paths.fuse_local):
+            with open(paths.fuse_local, encoding="utf-8") as f:
+                old = f.read()
+        kept = FUSE_BLOCK_RE.sub("", old)
+        block = "\n".join([FUSE_BEGIN, *sorted(set(rules)), FUSE_END]) + "\n" if rules else ""
+        if kept and not kept.endswith("\n") and block:
+            kept += "\n"
+        if kept + block == old:
+            return
+        os.makedirs(os.path.dirname(paths.fuse_local), exist_ok=True)
+        write_file(paths.fuse_local, kept + block)
+        if run(["apparmor_parser", "-r", "-W", paths.fuse_profile], timeout=60).returncode != 0:
+            # Never leave rules behind that AppArmor can't load
+            if old:
+                write_file(paths.fuse_local, old)
+            else:
+                remove_file(paths.fuse_local)
+
     def reload(self) -> None:
+        self.allow_fuse()
         systemctl("daemon-reload")
 
     def activate(self, kind: str, mode: str,

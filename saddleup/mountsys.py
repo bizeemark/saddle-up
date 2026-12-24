@@ -17,7 +17,10 @@ A mount system for another platform provides the same methods:
                                handles that activate() and the network hook use
     remove(dir)                stop and delete everything for one mount, folder included;
                                returns why the folder is still there ("" when gone)
-    reload()                   make the service manager read the changed config
+    allow_fuse()               let rclone mount in our folders where security rules (Ubuntu's
+                               AppArmor) limit that; follows the saved mounts
+    reload()                   allow_fuse(), then make the service manager read the
+                               changed config
     activate(kind, mode, [(mount, (start, stop))]) -> list of folders still busy
     set_network_hook(name, host, port, dirs, starts, stops, kind, eager)
                                eager: folders to mount as soon as the server answers

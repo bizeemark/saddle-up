@@ -235,6 +235,9 @@ terminal: `saddle-up-cli rename OLD NEW`, or change the name in `saddle-up-cli e
 
 ### Default folder for new mounts
 
+In **Add mount…**, end the local folder with `/` to put the mount inside it: the remote
+folder's name is added for you, and changes as you pick another folder.
+
 New mounts are suggested inside `/var/mnt` (for example `/var/mnt/devbox`). To use another
 folder, such as `/data/backups`, open **More → Preferences…** and set **Default folder for
 new mounts**. If it doesn't exist yet, Saddle Up asks whether to create it (with your

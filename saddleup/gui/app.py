@@ -899,7 +899,11 @@ class AddMountDialog(QDialog):
 
         # Local side
         self.local = QLineEdit()
-        self.local.textEdited.connect(lambda _t: setattr(self, "local_edited", True))
+        self.local_parent = None        # a folder the user chose to put the mount inside
+        self.local.textEdited.connect(self._local_typed)
+        self.local.editingFinished.connect(self._fill_leaf)
+        self.local.setToolTip("End it with / to put the mount inside that folder, under the "
+                              "remote folder's name.")
         browse = QPushButton("Browse…")
         browse.clicked.connect(self.pick_local)
         self.read_only = QCheckBox("Read-only (nothing on this computer can change the files)")
@@ -1157,8 +1161,21 @@ class AddMountDialog(QDialog):
         target = self.target()
         self.target_label.setText(f"Will mount: <b>{self.conn.name}:{target}</b>")
         if not self.local_edited:
-            self.local.setText(c.default_mount_dir(self.conn.name, target, self.home,
-                                                   self.backend.mount_base_for(self.conn.name)))
+            self.local.setText(c.default_mount_dir(
+                self.conn.name, target, self.home,
+                self.local_parent or self.backend.mount_base_for(self.conn.name)))
+
+    def _local_typed(self, _text: str):
+        self.local_edited, self.local_parent = True, None
+
+    def _fill_leaf(self):
+        """A local folder ending in / is where the mount goes, not the mount itself: add
+        the remote folder's name, and keep it in step with what's picked."""
+        text = self.local.text().strip()
+        if self.local_edited and text.startswith("/") and text.rstrip("/") \
+                and text.endswith("/"):
+            self.local_edited, self.local_parent = False, text.rstrip("/")
+            self._target_changed()
 
     def _fill(self):
         self.folders.clear()
@@ -1177,10 +1194,14 @@ class AddMountDialog(QDialog):
         start = self.local.text().strip() or self.backend.mount_base_for(self.conn.name)
         chosen = QFileDialog.getExistingDirectory(self, "Choose the local folder", start)
         if chosen:
-            self.local.setText(chosen)
-            self.local_edited = True
+            # Mounts go inside the default folder, never on it
+            inside = chosen == self.backend.mount_base_for(self.conn.name)
+            self.local.setText(chosen + "/" if inside else chosen)
+            self.local_edited, self.local_parent = True, None
+            self._fill_leaf()
 
     def _check(self):
+        self._fill_leaf()
         try:
             local = c.validate_mount_dir(self.local.text().strip())
             refresh = c.validate_refresh(self.refresh.currentText().strip())

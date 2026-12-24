@@ -356,6 +356,9 @@ class RcdMounts:
             remove_file(path)
         return remove_mount_folder(mount_dir)
 
+    def allow_fuse(self) -> None:
+        """Root may mount anywhere here."""
+
     def reload(self) -> None:
         """rc.d reads the scripts each time; nothing to reload."""
 

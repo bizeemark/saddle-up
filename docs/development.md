@@ -14,7 +14,9 @@
 Files per connection: `/etc/rclone/<name>.conf`,
 `id_ed25519_<name>`, `known_hosts_<name>`, `<name>.mounts`, `/var/cache/rclone-<name>`,
 `/etc/NetworkManager/dispatcher.d/99-rclone-<name>`, and systemd units named after each
-mount folder (on FreeBSD, rc.d scripts instead of the last two). Every other type
+mount folder (on FreeBSD, rc.d scripts instead of the last two). On Ubuntu, rclone mounts
+also get a rule each in `/etc/apparmor.d/local/fusermount3`, since AppArmor allows FUSE
+mounts only in a few places there. Every other type
 has `<name>.conf` (root-only, holds the password or sign-in) and a public `<name>.info` instead of the key and known_hosts files.
 `<name>.mounts` has one line per mount: local folder, remote folder, read-only, refresh,
 cache size, encryption, hide encrypted, idle minutes, disabled, mount at startup

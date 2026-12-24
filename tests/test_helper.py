@@ -954,6 +954,10 @@ class CommonTests(unittest.TestCase):
         self.assertEqual(c.default_mount_dir("laptop", "/home/alex", "/home/alex"),
                          "/var/mnt/laptop")
         self.assertEqual(c.default_mount_dir("nas", "/", None), "/var/mnt/nas")
+        # The connection's own folder already has its name
+        self.assertEqual(c.default_mount_dir("nas", "/", None, "/var/mnt/nas"), "/var/mnt/nas")
+        self.assertEqual(c.default_mount_dir("nas", "/Music", None, "/var/mnt/nas"),
+                         "/var/mnt/nas/Music")
         self.assertEqual(c.default_mount_dir("nas", "/mnt/data/projects/3D Modeling", None),
                          "/var/mnt/3D-Modeling")
 
@@ -1253,6 +1257,64 @@ class DebianTests(HelperTestCase):
             self.assertEqual(c.nfs_package(), "nfs-utils")
             open(os.path.join(self.root, "etc/debian_version"), "w").close()
             self.assertEqual(c.nfs_package(), "nfs-common")
+
+
+class AppArmorTests(HelperTestCase):
+    """Ubuntu's fusermount3 profile doesn't allow mounts in /var/mnt."""
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.root, "etc/apparmor.d"))
+        open(self.paths.fuse_profile, "w").close()
+        stub = os.path.join(self.stubs, "apparmor_parser")
+        with open(stub, "w") as f:
+            f.write('#!/bin/bash\necho "apparmor_parser $*" >> "$SADDLEUP_ROOT/calls.log"\n'
+                    'exit "${SADDLEUP_AA_EXIT:-0}"\n')
+        os.chmod(stub, 0o755)
+        self.prepare()
+        self.dirs = [os.path.join(self.mnt, d) for d in ("music", "video")]
+
+    def mounts(self, *dirs):
+        return [{"dir": d, "remote": "/srv/" + os.path.basename(d)} for d in dirs]
+
+    def test_allows_exactly_our_folders_before_mounting(self):
+        self.assertTrue(self.apply(self.mounts(*self.dirs))["ok"])
+        text = read(self.paths.fuse_local)
+        for d in self.dirs:
+            self.assertIn(f' -> "{os.path.realpath(d)}/",', text)
+            self.assertIn(f'umount "{os.path.realpath(d)}/",', text)
+        calls = self.calls()
+        self.assertLess(calls.index("apparmor_parser -r"), calls.index("systemctl restart"))
+
+    def test_follows_changes_and_keeps_other_rules(self):
+        os.makedirs(os.path.dirname(self.paths.fuse_local))
+        with open(self.paths.fuse_local, "w") as f:
+            f.write("umount /mine/,")
+        self.assertTrue(self.apply(self.mounts(*self.dirs))["ok"])
+        self.assertTrue(self.apply(self.mounts(self.dirs[0]))["ok"])
+        text = read(self.paths.fuse_local)
+        self.assertIn("umount /mine/,", text)
+        self.assertIn("/music/", text)
+        self.assertNotIn("/video/", text)
+        self.assertEqual(text.count("BEGIN Saddle Up"), 1)
+        before = self.calls().count("apparmor_parser")
+        self.assertTrue(self.apply(self.mounts(self.dirs[0]))["ok"])
+        self.assertEqual(self.calls().count("apparmor_parser"), before)    # unchanged
+        self.assertTrue(self.helper("remove-connection", "laptop", data={})["ok"])
+        self.assertEqual(read(self.paths.fuse_local), "umount /mine/,\n")
+
+    def test_puts_back_the_old_rules_when_they_do_not_load(self):
+        self.assertTrue(self.apply(self.mounts(*self.dirs),
+                                   env=dict(self.env, SADDLEUP_AA_EXIT="1"))["ok"])
+        self.assertFalse(os.path.exists(self.paths.fuse_local))
+        self.assertTrue(self.helper("fix-permissions")["ok"])      # what an update runs
+        self.assertIn("/music/", read(self.paths.fuse_local))
+
+    def test_leaves_systems_without_the_profile_alone(self):
+        os.remove(self.paths.fuse_profile)
+        self.assertTrue(self.apply(self.mounts(*self.dirs))["ok"])
+        self.assertFalse(os.path.exists(self.paths.fuse_local))
+        self.assertNotIn("apparmor_parser", self.calls())
 
 
 class SmbIdleTests(HelperTestCase):

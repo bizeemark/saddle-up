@@ -644,6 +644,7 @@ def cmd_remove_connection(name: str, data: dict | None = None) -> dict:
     for p in (paths.conf(name), paths.key(name), paths.key(name) + ".pub",
               paths.known_hosts(name), paths.mounts_file(name), paths.info(name)):
         remove_file(p)
+    ms.allow_fuse()
     shutil.rmtree(paths.cache_dir(name), ignore_errors=True)
     return {"name": name, "removed_mounts": [m.dir for m in mounts], "pubkey": pub,
             **removal_report(left, removed, clean)}
@@ -785,6 +786,8 @@ def cmd_fix_permissions() -> dict:
                 os.chmod(p, 0o644)
                 fixed.append(p)
         os.chmod(paths.key(name), 0o600)
+    # Also run by install.sh, so an update gives existing mounts what they need
+    mountsys.current(paths).allow_fuse()
     return {"fixed": fixed}
 
 
