@@ -126,10 +126,12 @@ window (the connection's other mount stays up), a busy mount on Apply, More → 
 with Back up now, More → Restore from backup…, Remove connection, and the storage line,
 which can take a while to appear.
 
-Not checked on FreeBSD yet: a backup started by cron at its scheduled time (cron doesn't
-catch up on runs missed while the computer was off), the app's own SSH password window on
-GNOME, and NFS via mount_nfs (not built). Open
-idea: a browsing fallback for computers without the user's own SSH login.
+Automatic backups confirmed on the GNOME VM (reported by the user 2026-12-24). Cron doesn't
+catch up on runs missed while the computer was off. Still to confirm on the Plasma VM.
+
+Not checked on FreeBSD yet: the app's own SSH password window on GNOME, and NFS via
+mount_nfs (not built). Open idea: a browsing fallback for computers without the user's own
+SSH login.
 
 **Unmount when idle (built 2026-12-23):** Dolphin on Fedora sometimes shows "Loading
 canceled" on a mounted folder until refreshed. The journal showed its opening the folder
