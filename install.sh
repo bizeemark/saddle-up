@@ -71,7 +71,8 @@ elif [[ "$OS" == Debian ]]; then
             NEED+=(ksshaskpass)
         fi
     fi
-    command -v rclone >/dev/null || NEED+=(rclone)
+    # rclone comes later, from rclone.org: Debian's own hangs on SSH mounts
+    [[ -e /etc/ssl/certs/ca-certificates.crt ]] || NEED+=(ca-certificates)
     command -v fusermount3 >/dev/null || NEED+=(fuse3)
     command -v sudo >/dev/null || NEED+=(sudo)
     command -v ssh >/dev/null || NEED+=(openssh-client)
@@ -185,6 +186,18 @@ fi
 # =========================
 # SYSTEM SETUP
 # =========================
+if [[ "$OS" == Debian ]]; then
+    log_info "Checking rclone (Debian's and Ubuntu's old version is replaced with rclone.org's)"
+    if ! RESULT="$("$DEST/saddle-up-helper" ensure-deps)"; then
+        log_err "rclone isn't ready: $RESULT"
+        exit 1
+    fi
+    if [[ "$RESULT" == *'"rclone"]'* ]]; then
+        log_succ "Installed $(rclone version | head -n 1) from rclone.org"
+        log_warn "Mounts made before this keep using the old rclone until you restart the computer"
+    fi
+fi
+
 # Regular Fedora, Debian and Ubuntu mount through the mount.rclone helper (read-only /usr on Atomic,
 # where the app uses one service per mount instead)
 if [[ "$OS" != FreeBSD && ! -e /run/ostree-booted && ! -e /usr/sbin/mount.rclone ]]; then

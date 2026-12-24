@@ -88,7 +88,9 @@ To update later:
 cd ~/saddle-up && git pull && sudo bash install.sh
 ```
 
-NFS shares also need `sudo apt install nfs-common`.
+The installer also replaces Debian's and Ubuntu's old rclone with the current one from
+[rclone.org](https://rclone.org), because theirs can freeze SSH mounts. NFS shares need
+`sudo apt install nfs-common` too.
 
 ### FreeBSD
 

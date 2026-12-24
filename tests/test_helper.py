@@ -7,6 +7,7 @@ ssh-keygen and systemd-escape are the real ones.
     python3 -m unittest discover -s tests -v
 """
 
+import hashlib
 import json
 import os
 import shlex
@@ -24,6 +25,7 @@ HELPER = os.path.join(PROJECT, "bin", "saddle-up-helper")
 sys.path.insert(0, PROJECT)
 
 from saddleup import common as c  # noqa: E402
+from saddleup import helper as h  # noqa: E402
 
 def read(path):
     with open(path) as f:
@@ -1235,22 +1237,58 @@ SCRIPT_OPTS = ("_netdev,noatime,vers=4.2,hard,timeo=600,retrans=2,proto=tcp6,nco
 
 
 class DebianTests(HelperTestCase):
-    def test_ensure_deps_uses_apt(self):
-        with open(os.path.join(self.root, "etc/debian_version"), "w") as f:
-            f.write("13.2\n")
-        os.remove(os.path.join(self.stubs, "rclone"))
-        # Only the stand-ins and the few tools they need: no real rclone or apt-get
-        for tool in ("env", "bash"):
-            os.symlink(shutil.which(tool), os.path.join(self.stubs, tool))
-        with open(os.path.join(self.stubs, "apt-get"), "w") as f:
-            f.write('#!/bin/bash\necho "apt-get $* [$DEBIAN_FRONTEND]" >> "$SADDLEUP_ROOT/calls.log"\n')
-        os.chmod(os.path.join(self.stubs, "apt-get"), 0o755)
-        res = self.helper("ensure-deps", env=dict(self.env, PATH=self.stubs))
-        if res.get("rclone"):
-            self.skipTest("a real rclone is installed")
-        self.assertEqual(res.get("installed"), ["rclone", "fuse3"], res)
-        self.assertEqual(self.calls().splitlines(), [
-            "apt-get update -q []", "apt-get install -y rclone fuse3 [noninteractive]"])
+    def ensure(self, version, which=("rclone", "fusermount3"), data=b"deb", arch="amd64"):
+        """Run ensure-deps with this Debian rclone version ("" for none): (commands, result)."""
+        cmds = []
+
+        def run(cmd, **_kw):
+            cmds.append(" ".join(cmd))
+            out, code = "", 0
+            if cmd[0] == "dpkg-query":
+                out, code = (f"ii {version}", 0) if version else ("", 1)
+            elif cmd[:2] == ["dpkg", "--compare-versions"]:
+                code = 0 if [int(n) for n in cmd[2].split("+")[0].split(".")] < \
+                    [int(n) for n in cmd[4].split(".")] else 1
+            elif cmd[:2] == ["dpkg", "--print-architecture"]:
+                out = arch + "\n"
+            return subprocess.CompletedProcess(cmd, code, out, "")
+
+        os.makedirs(os.path.join(self.root, "etc"), exist_ok=True)
+        open(os.path.join(self.root, "etc/debian_version"), "w").close()
+        open(self.paths.mount_helper, "w").close()
+        self.urls = []
+        with unittest.mock.patch.dict(os.environ, {"SADDLEUP_ROOT": self.root}), \
+                unittest.mock.patch.object(h, "run", run), \
+                unittest.mock.patch.object(h.shutil, "which",
+                                           lambda n: "/usr/bin/" + n if n in which else None), \
+                unittest.mock.patch.object(h, "download",
+                                           lambda u: self.urls.append(u) or data), \
+                unittest.mock.patch.dict(h.RCLONE_DEB_SHA256,
+                                         {"amd64": hashlib.sha256(b"deb").hexdigest()}):
+            return cmds, h.cmd_ensure_deps()
+
+    def test_replaces_debians_rclone(self):
+        cmds, res = self.ensure("1.60.1+dfsg-4ubuntu3.2")
+        self.assertEqual(res["installed"], ["rclone"])
+        self.assertEqual(self.urls, ["https://downloads.rclone.org/v1.76.1/"
+                                     "rclone-v1.76.1-linux-amd64.deb"])
+        self.assertTrue(cmds[-1].startswith("dpkg -i "), cmds)
+
+    def test_installs_rclone_and_fuse(self):
+        cmds, res = self.ensure("", which=())
+        self.assertEqual(res["installed"], ["fuse3", "rclone"])
+        self.assertIn("env DEBIAN_FRONTEND=noninteractive apt-get install -y fuse3", cmds)
+
+    def test_keeps_a_good_rclone(self):
+        for version in ("1.76.1", "1.68.0", "1.77.0+dfsg-1", ""):       # "": not a package
+            _cmds, res = self.ensure(version)
+            self.assertEqual((res["installed"], self.urls), ([], []), version)
+
+    def test_refuses_a_package_with_the_wrong_checksum(self):
+        with self.assertRaisesRegex(h.HelperError, "checksum"):
+            self.ensure("1.60.1+dfsg-4", data=b"something else")
+        with self.assertRaisesRegex(h.HelperError, "riscv64"):
+            self.ensure("1.60.1+dfsg-4", arch="riscv64")
 
     def test_nfs_package_name(self):
         with unittest.mock.patch.dict(os.environ, {"SADDLEUP_ROOT": self.root}):

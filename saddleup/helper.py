@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import base64
 import errno
+import hashlib
 import json
 import os
 import pwd
@@ -35,7 +36,9 @@ import re
 import shutil
 import socket
 import sys
+import tempfile
 import time
+import urllib.request
 
 from . import backup as bk
 from . import vault
@@ -719,18 +722,82 @@ def cmd_rename(data: dict) -> dict:
     return result
 
 
+# rclone's own package for Debian and Ubuntu, from the SHA256SUMS of that release. Theirs is
+# 1.60 built with a newer SFTP library, which hangs: an SSH mount stops answering once a
+# file is closed while it's still being read ahead (sftp.File.Close waits for the lock
+# WriteTo holds). Debian's builds older than RCLONE_DEB are replaced.
+RCLONE_DEB = "1.76.1"
+RCLONE_DEB_SHA256 = {
+    "amd64": "4518e2fe43af85d241153f03e85e0fc16f52d89c07425fc500cfa23b8b59d108",
+    "arm64": "9265560cfed1f2aad3f1db645cc807df1d635e7d0db276343f1f5d3dd94b9163",
+    "armhf": "adac9643351e9f11453dfdf248886cc66d3b1f5e7aef46e857635172149bb32e",
+    "i386": "452da5bb0a1be226db728604929b9560d0e337fc7e00be5c31e174a388f5e088",
+}
+RCLONE_DEB_ARCH = {"armhf": "arm-v7", "i386": "386"}        # rclone's names for them
+
+
+def rclone_deb_wanted() -> bool:
+    """On Debian and Ubuntu: rclone is missing, or it's their old build."""
+    out = run(["dpkg-query", "-W", "-f", "${db:Status-Abbrev}${Version}", "rclone"], timeout=30)
+    version = out.stdout.strip()
+    if out.returncode != 0 or not version.startswith("ii"):
+        return not shutil.which("rclone")        # e.g. put in /usr/local/bin by hand
+    version = version[2:].strip()
+    return "dfsg" in version and run(["dpkg", "--compare-versions", version, "lt", RCLONE_DEB],
+                                     timeout=30).returncode == 0
+
+
+def download(url: str) -> bytes:
+    # rclone.org refuses Python's default client name
+    request = urllib.request.Request(url, headers={"User-Agent": "rclone-package-installer/1.0"})
+    with urllib.request.urlopen(request, timeout=60) as r:
+        return r.read(200 * 1024 * 1024)
+
+
+def install_rclone_deb() -> None:
+    """rclone's own package, checked against the checksum above."""
+    arch = run(["dpkg", "--print-architecture"], timeout=30).stdout.strip()
+    if arch not in RCLONE_DEB_SHA256:
+        raise HelperError(f"rclone has no package for this computer's type ({arch}). Install "
+                          "rclone 1.76 or newer yourself: https://rclone.org/install/")
+    url = (f"https://downloads.rclone.org/v{RCLONE_DEB}/rclone-v{RCLONE_DEB}-linux-"
+           f"{RCLONE_DEB_ARCH.get(arch, arch)}.deb")
+    try:
+        data = download(url)
+    except OSError as e:
+        raise HelperError(f"Couldn't download rclone from {url}: {e}") from None
+    if hashlib.sha256(data).hexdigest() != RCLONE_DEB_SHA256[arch]:
+        raise HelperError(f"The rclone package from {url} isn't the expected one (its checksum "
+                          "is different), so it wasn't installed.")
+    with tempfile.TemporaryDirectory(prefix="saddle-up-") as tmp:
+        deb = os.path.join(tmp, "rclone.deb")
+        with open(deb, "wb") as f:
+            f.write(data)
+        out = run(["dpkg", "-i", deb], timeout=600)
+    if out.returncode != 0:
+        raise HelperError("Installing rclone failed: " + (out.stderr or out.stdout)[-500:])
+
+
 def cmd_ensure_deps() -> dict:
     paths = Paths()
     installed = []
-    if not shutil.which("rclone"):
+    if c.is_debian():
+        if not shutil.which("fusermount3"):
+            run(["apt-get", "update", "-q"], timeout=300)     # a new install has no lists yet
+            out = run(["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
+                       "fuse3"], timeout=900)
+            if out.returncode != 0:
+                raise HelperError("Installing fuse3 failed: "
+                                  + (out.stderr or out.stdout)[-500:])
+            installed.append("fuse3")
+        if rclone_deb_wanted():
+            install_rclone_deb()
+            installed.append("rclone")
+    elif not shutil.which("rclone"):
         packages = ["rclone", "fuse3"]
         if c.system() == "freebsd":
             # FUSE is in the base system: the fusefs module, which the rc.d scripts load
             cmd, packages = ["pkg", "install", "-y", "rclone"], ["rclone"]
-        elif c.is_debian():
-            run(["apt-get", "update", "-q"], timeout=300)     # a new install has no lists yet
-            cmd = ["env", "DEBIAN_FRONTEND=noninteractive",
-                   "apt-get", "install", "-y", "rclone", "fuse3"]
         elif paths.mode() == "service":
             cmd = ["rpm-ostree", "install", "-y", "--idempotent", "--apply-live",
                    "rclone", "fuse3"]

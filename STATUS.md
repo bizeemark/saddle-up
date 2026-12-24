@@ -253,7 +253,7 @@ packages: Debian 13 and Ubuntu 26.04 have them, Debian 12 and Ubuntu 24.04 don't
 window's modules load with Ubuntu's PySide6 6.10; Debian/Ubuntu's rclone 1.60.1 accepts our
 mount options, mounts, reads and writes, and works over SMB to Samba 4.23, also after a
 pause. Still to test on a VM: SSH mounts, a reboot, losing the network,
-backups, GNOME's file picker, uninstall, and Google Drive sign-in with rclone 1.60. Later, if
+backups, GNOME's file picker, uninstall, and Google Drive sign-in. Later, if
 wanted: a .deb with an apt repository.
 - On the VM: NFS works (user). SMB failed with `fusermount: mount failed: Permission denied`:
   Ubuntu's AppArmor profile `/etc/apparmor.d/fusermount3` allows FUSE mounts only in /mnt,
@@ -261,6 +261,14 @@ wanted: a .deb with an apt repository.
   rclone mount folders to `/etc/apparmor.d/local/fusermount3` and reloads the profile (on
   apply, remove, and `fix-permissions`, which install.sh runs). Confirmed on
   the VM (reported by the user 2026-12-24): the SMB mount works after the update.
+- SSH on the VM: the mount came up but Files hung on "Loading…" after a pause. Debian's and
+  Ubuntu's rclone 1.60.1 deadlocks: built with pkg/sftp 1.13.9, whose `File.Close` waits for
+  the lock `WriteTo` holds, while rclone 1.60 closes the file before its pipe. Reproduced with
+  a local sshd (read some files, 34 s idle, open the folder: 1.60 hangs, 1.76.1 takes 0.05 s;
+  stack dump confirms). No setting avoids it, so install.sh and `ensure-deps` now install
+  rclone.org's 1.76.1 .deb there (pinned SHA-256 in helper.py: bump `RCLONE_DEB` and the
+  checksums together). apt won't update it by itself. To confirm on the VM: the SSH mount
+  opens after an update and a restart.
 - Add mount: a local folder ending in `/` now means "inside here": the remote folder's name
   is added and follows the selection.
 
