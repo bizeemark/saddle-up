@@ -132,7 +132,8 @@ with Back up now, More → Restore from backup…, Remove connection, and the st
 which can take a while to appear.
 
 Automatic backups confirmed on the GNOME VM (reported by the user 2026-12-24). Cron doesn't
-catch up on runs missed while the computer was off. Still to confirm on the Plasma VM.
+catch up on runs missed while the computer was off. Confirmed on
+the Plasma VM too (2026-12-24): the 6-hourly run wrote its file at 12:10:00.
 
 Not checked on FreeBSD yet: the app's own SSH password window on GNOME, and
 the rest of NFS (see below). Open idea: a browsing fallback for computers without the user's own
