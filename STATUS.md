@@ -2,6 +2,8 @@
 
 The numbered "README checklist" steps mentioned below are now in
 [docs/testing-checklist.md](docs/testing-checklist.md), with the same numbers.
+The README is now short; the details it used to hold are in [docs/guide.md](docs/guide.md) and
+[docs/development.md](docs/development.md).
 
 ## Where we left off (2026-12-22, picking up next on the desktop)
 
