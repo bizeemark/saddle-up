@@ -52,6 +52,15 @@ class CLITestCase(th.HelperTestCase):
 
 
 class CLITests(CLITestCase):
+    def test_more_menu_flatpak_only_when_installed(self):
+        for installed in (True, False):
+            with mock.patch.object(self.backend, "flatpak_installed", lambda: installed), \
+                    mock.patch.object(cli, "choose", return_value="back") as choose:
+                cli.CLI(self.backend).more_menu()
+            keys = [k for k, _ in choose.call_args.args[1]]
+            self.assertEqual("flatpak" in keys, installed)
+            self.assertEqual("noflatpak" in keys, installed)
+
     def test_restore_locked_backup(self):
         """A restore asks for the passcode, again after a wrong one."""
         from test_backup import PASSCODE, test_key

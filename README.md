@@ -396,7 +396,7 @@ passcode).
 Flatpak apps can't see `/var/mnt` by default. **More → Let Flatpak apps use the mounts…**
 allows it for all your Flatpak apps (`flatpak override --user --filesystem=/var/mnt`, or
 your own default folder from Preferences, plus any mount kept elsewhere), and can take it
-back.
+back. The option only shows when Flatpak is installed, so not on FreeBSD.
 
 ### In a terminal: saddle-up-cli
 

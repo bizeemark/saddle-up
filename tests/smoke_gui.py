@@ -55,6 +55,14 @@ def main():
     assert "Storage: 10.0 GB used of 17.2 GB" in win.header.text(), win.header.text()
     shot(win, "main-window.png")
 
+    # More menu: the Flatpak entry follows whether Flatpak is installed
+    more = win.act_flatpak.associatedObjects()[0]
+    for installed in (True, False):
+        backend.flatpak_installed = lambda: installed
+        more.aboutToShow.emit()
+        assert win.act_flatpak.isVisible() == installed, installed
+    del backend.flatpak_installed
+
     # Edit mount: opens on the mount's own folder with its settings
     win.table.selectRow(1)
     m = win.selected_mount()

@@ -1710,6 +1710,10 @@ class MainWindow(QMainWindow):
         self.act_flatpak = more.addAction(theme_icon("flatpak-discover", "package-x-generic"),
                                           "Let Flatpak apps use the mounts…",
                                           self.flatpak_access)
+        # Hidden without Flatpak (FreeBSD has none); checked again each time the menu opens
+        self.act_flatpak.setVisible(self.backend.flatpak_installed())
+        more.aboutToShow.connect(
+            lambda: self.act_flatpak.setVisible(self.backend.flatpak_installed()))
         self.act_adopt = more.addAction(theme_icon("go-next"),
                                         "Move outside mounts in…", self.adopt)
         more.addSeparator()

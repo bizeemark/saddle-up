@@ -1053,7 +1053,7 @@ class CLI:
                 "  p) clone a mount (same settings, another folder)\n"
                 "  u) mount now            d) unmount               t) test a connection\n"
                 "  s) disable or enable a mount or a whole connection (keeps the settings)\n"
-                "  l) show a mount's log   o) more (import, export, Flatpak, NAS)   q) quit")
+                "  l) show a mount's log   o) more (import, export, backups)   q) quit")
             choice = ask(">").lower()
             try:
                 if choice == "q":
@@ -1115,12 +1115,15 @@ class CLI:
         self.cmd_disable(target, not state[target])
 
     def more_menu(self) -> None:
+        flatpak = [("flatpak", "Let Flatpak apps use the mounts"),
+                   ("noflatpak", "Stop Flatpak apps using the mounts")]
+        if not self.b.flatpak_installed():
+            flatpak = []
         what = choose("More:", [("import", "Import connections from a file"),
                                 ("export", "Export connections to a file"),
                                 ("backup", "Backups: show, change or back up now"),
                                 ("restore", "Restore from a backup"),
-                                ("flatpak", "Let Flatpak apps use the mounts"),
-                                ("noflatpak", "Stop Flatpak apps using the mounts"),
+                                *flatpak,
                                 ("adopt", "Move outside mounts in (NAS installer, NFS script)"),
                                 ("back", "Back")], "back")
         if what == "import":
