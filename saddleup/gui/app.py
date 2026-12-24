@@ -1340,6 +1340,21 @@ class PreferencesDialog(QDialog):
         self.accept()
 
 
+def fit_wrapped(dlg: QDialog, width: int):
+    """Give a dialog with word-wrapped labels the height they need at this width. Qt
+    sizes a window before its labels know their width, so their last lines get cut off
+    when the system font is bigger than Qt's guess. Done again once the window is up,
+    when the desktop's style and font have been applied."""
+    def fit(shown: bool):
+        layout = dlg.layout()
+        layout.activate()
+        height = max(layout.heightForWidth(width), dlg.sizeHint().height())
+        dlg.setMinimumSize(width, height)
+        dlg.resize(max(width, dlg.width()) if shown else width, height)
+    fit(False)
+    QTimer.singleShot(0, dlg, lambda: fit(True))
+
+
 def show_box(*edits: QLineEdit) -> QCheckBox:
     """A box that shows what was typed in password fields."""
     box = QCheckBox("Show passcode")
@@ -1381,8 +1396,8 @@ class PasscodeDialog(QDialog):
         layout.addLayout(form)
         layout.addWidget(self.problem)
         layout.addWidget(self.buttons)
-        self.setMinimumWidth(480)
         self._check()
+        fit_wrapped(self, 480)
 
     def _check(self, *_):
         first, second = self.first.text(), self.second.text()
@@ -1431,7 +1446,7 @@ def ask_backup_passcode(parent: QWidget, data: dict, problem: str = "") -> str |
     layout.addLayout(form)
     layout.addWidget(note)
     layout.addWidget(buttons)
-    box.setMinimumWidth(520)
+    fit_wrapped(box, 520)
     if not box.exec():
         return None
     return "" if chosen["plain"] else edit.text()
