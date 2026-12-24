@@ -128,14 +128,22 @@ def exclude_file(paths: Paths, name: str, m: Mount) -> str:
 
 
 def rclone_flags(user: pwd.struct_passwd, paths: Paths, name: str, m: Mount,
-                 docs: str | None = None, hidden: list[str] | None = None) -> list[str]:
+                 docs: str | None = None, hidden: list[str] | None = None,
+                 kind: str = "sftp") -> list[str]:
     flags = [
         "allow_other",
         f"uid={user.pw_uid}", f"gid={user.pw_gid}", "umask=022",
         f"config={paths.conf(name)}", f"cache_dir={paths.cache_dir(name)}",
         "vfs_cache_mode=full", f"vfs_cache_max_size={m.cache}", "vfs_cache_max_age=24h",
-        f"dir_cache_time={m.refresh}", "timeout=30s", "contimeout=10s",
+        f"dir_cache_time={m.refresh}",
+        # rclone gives up on a connection that's silent for this long, idle ones included
+        "timeout=2m" if kind == "smb" else "timeout=30s", "contimeout=10s",
     ]
+    if kind == "smb":
+        # rclone keeps idle SMB connections for reuse (a minute by default) without
+        # checking them, so they must be let go well before the timeout above kills them:
+        # else the next look in the folder fails with "i/o timeout"
+        flags.append("smb_idle_timeout=10s")
     if m.read_only:
         flags.append("read_only")
     if hidden:
@@ -514,7 +522,7 @@ def cmd_apply(data: dict, adopt_dirs: frozenset = frozenset()) -> dict:
                                       for h in hidden), 0o644)
         else:
             remove_file(efile)
-        flags = rclone_flags(user, paths, name, m, docs, hidden)
+        flags = rclone_flags(user, paths, name, m, docs, hidden, kind)
         os.makedirs(m.dir, exist_ok=True)
         start, stop = ms.install(name, m, kind, mode, label, flags, details, rclone_bin,
                                  adopted=m.dir in adopt_dirs)

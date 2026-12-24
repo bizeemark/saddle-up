@@ -1229,6 +1229,26 @@ SCRIPT_OPTS = ("_netdev,noatime,vers=4.2,hard,timeo=600,retrans=2,proto=tcp6,nco
                "x-systemd.idle-timeout=0")
 
 
+class SmbIdleTests(HelperTestCase):
+    def test_idle_connections_are_dropped_before_the_timeout(self):
+        """rclone reuses idle SMB connections unchecked: with its default of keeping them a
+        minute and a 30 s timeout, opening a folder after a pause failed."""
+        d = os.path.join(self.mnt, "music")
+        self.helper("prepare-remote", data={
+            "name": "nas", "kind": "smb",
+            "values": {"host": "192.168.1.50", "user": "alex", "pass": "hunter2"}})
+        self.assertTrue(self.apply([{"dir": d, "remote": "/music"}], name="nas")["ok"])
+        unit = read(self.unit_path(c.mount_unit(d)))
+        self.assertIn("timeout=2m,", unit)
+        self.assertIn("smb_idle_timeout=10s", unit)
+        self.prepare()
+        home = os.path.join(self.mnt, "laptop")
+        self.assertTrue(self.apply([{"dir": home, "remote": "/home/alex"}])["ok"])
+        unit = read(self.unit_path(c.mount_unit(home)))
+        self.assertIn("timeout=30s,", unit)
+        self.assertNotIn("smb_idle_timeout", unit)
+
+
 class NfsTests(HelperTestCase):
     """NFS connections: plain Type=nfs units (no rclone), and moving in the units an
     NFS install script wrote. ::1 stands in for the NAS (IPv6, nothing on 2049)."""

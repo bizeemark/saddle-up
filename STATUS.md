@@ -235,6 +235,16 @@ Still to check on a FreeBSD VM:
 - the status of rclone mounts still shows Mounted;
 - the two VMs are from the same base: check their `/etc/hostid` differ.
 
+**SMB mounts failing after a pause (fixed 2026-12-24, all systems):** on the Plasma VM an SMB
+mount showed `Dir.Stat error: ... i/o timeout`. rclone keeps idle SMB connections for a minute
+and reuses them unchecked, but our `timeout=30s` kills any connection silent for that long, so
+the first looks after a 30 s pause failed, one per dead connection. SMB mounts now get
+`timeout=2m` and `smb_idle_timeout=10s`. Reproduced and fixed against real Samba 4.23 with
+rclone 1.76.1 (`serve http`, 38 s idle: 500 500 200 200 before, all 200 after). SFTP discards
+dead connections itself. Existing SMB mounts need an Apply to get it. That share had also
+been refusing the VM's address on the TrueNAS. To check on the VM: the Music folders open
+after a minute's pause.
+
 Next:
 
 1. FreeBSD: the unchecked items above; then a port/pkg, if wanted.
