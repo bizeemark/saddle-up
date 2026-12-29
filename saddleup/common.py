@@ -23,6 +23,7 @@ connection is. The app browses with its own copy of the conf in
                                        docs (links, web, office, hide)...
     /var/cache/rclone-<name>           rclone's VFS cache
     /etc/NetworkManager/dispatcher.d/99-rclone-<name>
+    /etc/systemd/system/saddle-up-nfs-<name>.service    NFS: runs that script's watch loop
 """
 
 from __future__ import annotations
@@ -1057,6 +1058,11 @@ def automount_unit(path: str) -> str:
 
 def service_unit(path: str) -> str:
     return "rclone-" + systemd_escape_path(path) + ".service"
+
+
+def nfs_watch_unit(name: str) -> str:
+    """The service that checks an NFS connection's server is still there."""
+    return f"saddle-up-nfs-{name}.service"
 
 
 # ---------------------------------------------------------------- state

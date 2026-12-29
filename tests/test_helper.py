@@ -12,10 +12,12 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 
@@ -1419,6 +1421,74 @@ class NfsTests(HelperTestCase):
         self.assertIn("FSTYPES=nfs,nfs4\n", disp)
         self.assertEqual(c.read_connection(self.paths, "nas").kind, "nfs")
         self.assertEqual(c.legacy_nfs(self.paths), {})              # ours, not outside
+
+    def test_server_watcher(self):
+        """NFS connections get a service that notices a server that was shut down."""
+        self.prepare_nfs()
+        cam = os.path.join(self.mnt, "camera")
+        self.assertTrue(self.apply([{"dir": cam, "remote": "/x"}], name="nas")["ok"])
+        unit = self.unit_path(c.nfs_watch_unit("nas"))
+        script = self.paths.dispatcher("nas")
+        self.assertIn(f"ExecStart=/bin/bash {script} watch\n", read(unit))
+        self.assertIn("systemctl enable saddle-up-nfs-nas.service", self.calls())
+        self.assertIn("systemctl restart saddle-up-nfs-nas.service", self.calls())
+        self.assertTrue(self.helper("rename", data={"old": "nas", "new": "box"})["ok"])
+        self.assertFalse(os.path.exists(unit))
+        self.assertTrue(os.path.exists(self.unit_path(c.nfs_watch_unit("box"))))
+        self.assertTrue(self.helper("remove-connection", "box")["ok"])
+        self.assertFalse(os.path.exists(self.unit_path(c.nfs_watch_unit("box"))))
+        self.assertIn("systemctl disable --now saddle-up-nfs-box.service", self.calls())
+
+    def test_watch_loop(self):
+        """The loop itself, with stand-in tools: lets go only after three misses, frees the
+        folder before asking systemd, and mounts again when the server answers."""
+        self.prepare_nfs()
+        cam = os.path.join(self.mnt, "camera")
+        self.apply([{"dir": cam, "remote": "/x", "startup": True}], name="nas")
+        up, off, log = (os.path.join(self.root, n) for n in ("up", "off", "watch.log"))
+        text = read(self.paths.dispatcher("nas"))
+        for old, new in (("OFF=/run/saddle-up-nfs-nas.off\n", f"OFF={off}\n"),
+                         ("CHECK=5\n", "CHECK=0.1\n"),
+                         ('timeout 3 bash -c "</dev/tcp/$HOST/$PORT" 2>/dev/null',
+                          f'echo check >> {log}; [ -e {up} ]')):
+            self.assertIn(old, text)
+            text = text.replace(old, new)
+        script = os.path.join(self.root, "watch.sh")
+        with open(script, "w") as f:
+            f.write(text)
+        mounted = os.path.join(self.root, "mounted")
+        for name, body in (("findmnt", f"[ -e {mounted} ]"),
+                           ("umount", f'echo "umount $*" >> {log}; rm -f {mounted}; exec sleep 5'),
+                           ("systemctl", f'echo "systemctl $*" >> {log}')):
+            with open(os.path.join(self.stubs, name), "w") as f:
+                f.write(f"#!/bin/bash\n{body}\n")
+        for path in (up, mounted, log):
+            open(path, "w").close()
+        env = dict(os.environ, PATH=self.stubs + ":" + os.environ["PATH"])
+        proc = subprocess.Popen(["bash", script, "watch"], env=env, start_new_session=True,
+                                stdout=subprocess.DEVNULL)
+
+        def stop():
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+        self.addCleanup(stop)
+
+        def wait(what):
+            end = time.time() + 10
+            while what not in read(log):
+                self.assertLess(time.time(), end, what + "\n" + read(log))
+                time.sleep(0.05)
+        wait("check\ncheck\n")
+        self.assertNotIn("systemctl", read(log))            # server's there: hands off
+        os.remove(up)
+        wait("systemctl reset-failed")                      # didn't wait for umount's 5 s
+        got = [line for line in read(log).splitlines() if line != "check"]
+        self.assertEqual(got[:3], [f"umount -f -l {cam}",
+                                   f"systemctl stop {c.automount_unit(cam)}",
+                                   f"systemctl stop {c.mount_unit(cam)}"])
+        open(up, "w").close()
+        wait(f"systemctl start --no-block {c.mount_unit(cam)}")
+        self.assertFalse(os.path.exists(off))
 
     def test_mount_at_startup(self):
         """NFS mounts can be mounted at startup too (on Atomic as well): the network

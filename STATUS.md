@@ -5,6 +5,24 @@ The numbered "README checklist" steps mentioned below are now in
 The README is now short; the details it used to hold are in [docs/guide.md](docs/guide.md) and
 [docs/development.md](docs/development.md).
 
+## NFS server shut down, on Linux (2026-12-28)
+
+The user shut down the NAS: its NFS mounts still showed Mounted and Dolphin froze. The
+NetworkManager script only runs when this computer's own network changes. NFS connections now
+also have `saddle-up-nfs-<name>.service`, which runs the same script with `watch` (check every
+5 s, let go after 3 misses). Found on the way: `umount -f -l` frees the folder at once but
+stays up to 20 s to sign off from the server, so the script waits for the folders, not for
+umount, before it stops the automounts. `/run/saddle-up-nfs-<name>.off` tells the loop to mount
+again, also after the NetworkManager script let go in a short blip.
+
+Tested in a Fedora 44 VM (SELinux enforcing) with a real NFS server that stopped answering,
+six `hard` mounts: frozen programs let go after 20 s, all mounted again 2 s after the server was
+back, a program writing with fsync lost nothing. Before the change: still frozen after 40 s.
+Not tried yet: the desktop itself with Dolphin (checklist step 28). Existing connections need
+one Apply.
+
+Not changed: rclone mounts on Linux still notice only this computer's network changes.
+
 ## Where we left off (2026-12-24, picking up next on the desktop)
 
 Everything is pushed; the last code change is `8076b5e`. The dated notes further down have the

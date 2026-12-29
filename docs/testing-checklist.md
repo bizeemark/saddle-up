@@ -57,8 +57,10 @@ Other features:
     in…** → name `nas`; all shares show, `/var/mnt/photos` etc. still open, `ls
     /etc/NetworkManager/dispatcher.d` has `99-rclone-nas` and no `99-nfs-automount`;
     after a reboot the shares mount when opened. **Test** shows each share.
-28. Unplug or stop the NFS link (or the NAS): within a few seconds the shares unmount and
-    Dolphin doesn't freeze; plug back in and they mount again.
+28. Unplug the NFS link: within a few seconds the shares unmount and Dolphin doesn't freeze;
+    plug back in and they mount again. Then shut down the NAS itself: the same within about
+    20 seconds, the app shows Off, and they mount again once it's back. `journalctl -u
+    saddle-up-nfs-<name>` shows both.
 29. Rename `nfs` to another name with **Edit**: one password prompt, the shares stay
     mounted and keep working, `ls /etc/rclone` shows only the new name's files.
 30. Select an NFS mount → **Clone mount…**: the dialog opens in its parent folder with the

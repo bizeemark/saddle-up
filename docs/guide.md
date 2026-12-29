@@ -104,9 +104,7 @@ rclone): give the server address (IPv6 with or without brackets) and the NFS opt
 The default is `vers=4.2,hard,timeo=600,retrans=2,nconnect=8,rsize=131072,wsize=131072`
 (`proto=tcp6` is added for IPv6 addresses); Saddle Up adds `_netdev`, `ro` and the systemd
 parts itself. On Linux, each mount is a plain `.mount` + `.automount` unit (on Atomic Fedora too)
-that mounts when opened and stays mounted. The network check mounts the shares while the
-server answers on port 2049 and force-unmounts them when it doesn't, so a `hard` mount to
-a server that's gone doesn't freeze file managers. **Browse** lists the server's exports
+that mounts when opened and stays mounted. **Browse** lists the server's exports
 (`showmount`); inside a mounted share it shows the real folders. No cache size, refresh
 time or encryption (those are rclone's), and no storage line in the header.
 
@@ -115,6 +113,18 @@ as a checkbox (with a box for its value where it takes one: version, timeout, re
 connections, block sizes, cache times…), presets for *Fast, always-on server* and
 *Tolerant*, a box for anything else, and the resulting options. Hover over an option or
 press its **?** for what it does; **What do these mean?** explains them all.
+
+#### When an NFS server disappears on Linux
+
+A small service per NFS connection (`saddle-up-nfs-<name>.service`) checks every 5 seconds
+that the server answers on port 2049. After three misses in a row (about 20 seconds) it
+unmounts the shares by force, so file managers don't stay frozen even with `hard`, and mounts
+them again when the server is back. Losing this computer's own network does the same at once.
+A program that was in the middle of writing a file usually waits and carries on when the
+server is back, but a file being written can also be cut short.
+
+Connections set up before this was added get the service the next time their mounts are
+applied: edit the connection, save it unchanged, and apply.
 
 #### When a server disappears on FreeBSD
 
