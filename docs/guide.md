@@ -124,7 +124,7 @@ A program that was in the middle of writing a file usually waits and carries on 
 server is back, but a file being written can also be cut short.
 
 Connections set up before this was added get the service the next time their mounts are
-applied: edit the connection, save it unchanged, and apply.
+applied: edit the connection and save it unchanged.
 
 #### When a server disappears on FreeBSD
 
