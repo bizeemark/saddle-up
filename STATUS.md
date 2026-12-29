@@ -21,7 +21,17 @@ back, a program writing with fsync lost nothing. Before the change: still frozen
 Not tried yet: the desktop itself with Dolphin (checklist step 28). Existing connections need
 one Apply.
 
-Not changed: rclone mounts on Linux still notice only this computer's network changes.
+**SSH and SMB too (same day).** One script for all three (`watch_dispatcher_text`), units
+`saddle-up-ssh-<name>` / `saddle-up-smb-<name>`. A ping every 5 s; a server that ignores pings is
+asked on its port every 15 s (SMB) or with a real login every 60 s while mounted (SSH, as on
+FreeBSD). The script reads `/proc/self/mounts` instead of `findmnt`, which looks at the folder.
+In the same VM, with real sshd and Samba servers cut off:
+- before: both still frozen after 40 s; now both let go after 26 to 30 s, no rclone left
+  running, back within 8 s. The same in service mode (`/run/ostree-booted` faked).
+- pings ignored: SMB let go after 30 s, SSH after 76 s.
+- a file copied in just after the cut was uploaded intact once the server was back.
+
+Cloud and WebDAV mounts on Linux still notice only this computer's network changes.
 
 ## Where we left off (2026-12-24, picking up next on the desktop)
 

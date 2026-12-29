@@ -156,7 +156,7 @@ class ApplyAutomountTests(HelperTestCase):
         self.assertIn("What=laptop:/home\n", read(self.unit_path(c.mount_unit(self.home))))
         self.assertEqual(read(self.paths.mounts_file("laptop")), f"{self.home}\t/home\tno\t30s\t2G\n")
         mu, au = c.mount_unit(self.home), c.automount_unit(self.home)
-        calls = self.calls().split("systemctl daemon-reload")[-1]
+        calls = self.calls().split("systemctl daemon-reload")[-2]
         self.assertIn(f"systemctl stop {mu}", calls)
         self.assertIn(f"systemctl restart {au}", calls)
 
@@ -169,7 +169,7 @@ class ApplyAutomountTests(HelperTestCase):
         self.assertTrue(res["key_ok"])
         self.assertTrue(res["readable"])
 
-        self.assertNotIn("MOUNT_UNITS", read(self.paths.dispatcher("laptop")))
+        self.assertIn("MOUNT_UNITS=()\n", read(self.paths.dispatcher("laptop")))
         with open(self.paths.mounts_file("laptop")) as f:
             self.assertEqual(f.read(),
                              f"{self.home}\t/home/alex\tno\t10s\t2G\n"
@@ -306,7 +306,8 @@ class ApplyAutomountTests(HelperTestCase):
             script = os.path.join(self.root, "hook")
             with open(script, "w") as f:
                 f.write(text.replace("HOST=192.168.1.20\nPORT=22\n",
-                                     f"HOST=127.0.0.1\nPORT={port}\n"))
+                                     f"HOST=127.0.0.1\nPORT={port}\n")
+                        .replace("OFF=/run/", f"OFF={self.root}/"))
 
             def calls_for(event):
                 before = len(self.calls())
@@ -1418,7 +1419,7 @@ class NfsTests(HelperTestCase):
         self.assertFalse(os.path.exists(self.unit_path(c.service_unit(cam))))
         disp = read(self.paths.dispatcher("nas"))
         self.assertIn("HOST=::1\nPORT=2049\n", disp)
-        self.assertIn("FSTYPES=nfs,nfs4\n", disp)
+        self.assertIn("FSTYPES='nfs4?'\n", disp)
         self.assertEqual(c.read_connection(self.paths, "nas").kind, "nfs")
         self.assertEqual(c.legacy_nfs(self.paths), {})              # ours, not outside
 
@@ -1427,68 +1428,110 @@ class NfsTests(HelperTestCase):
         self.prepare_nfs()
         cam = os.path.join(self.mnt, "camera")
         self.assertTrue(self.apply([{"dir": cam, "remote": "/x"}], name="nas")["ok"])
-        unit = self.unit_path(c.nfs_watch_unit("nas"))
+        unit = self.unit_path(c.watch_unit("nas", "nfs"))
         script = self.paths.dispatcher("nas")
         self.assertIn(f"ExecStart=/bin/bash {script} watch\n", read(unit))
         self.assertIn("systemctl enable saddle-up-nfs-nas.service", self.calls())
         self.assertIn("systemctl restart saddle-up-nfs-nas.service", self.calls())
         self.assertTrue(self.helper("rename", data={"old": "nas", "new": "box"})["ok"])
         self.assertFalse(os.path.exists(unit))
-        self.assertTrue(os.path.exists(self.unit_path(c.nfs_watch_unit("box"))))
+        self.assertTrue(os.path.exists(self.unit_path(c.watch_unit("box", "nfs"))))
         self.assertTrue(self.helper("remove-connection", "box")["ok"])
-        self.assertFalse(os.path.exists(self.unit_path(c.nfs_watch_unit("box"))))
+        self.assertFalse(os.path.exists(self.unit_path(c.watch_unit("box", "nfs"))))
         self.assertIn("systemctl disable --now saddle-up-nfs-box.service", self.calls())
 
     def test_watch_loop(self):
         """The loop itself, with stand-in tools: lets go only after three misses, frees the
         folder before asking systemd, and mounts again when the server answers."""
         self.prepare_nfs()
+        self.run_watch_loop("nas", "nfs", "nfs4")
+
+    def test_watch_loop_ssh(self):
+        """SSH servers are pinged; one that ignores pings gets a login, not a bare
+        connection, and only while it's mounted."""
+        self.prepare("box")
+        log, flag = self.run_watch_loop("box", "sftp", "fuse.rclone")
+        flag("no-ping")
+        flag("mounted")
+        self.wait_for(lambda: "login" in log(), log)
+        done = log().count("connect")
+        self.wait_for(lambda: log().count("login") > 3, log)
+        self.assertEqual(log().count("connect"), done)
+        flag("mounted", False)
+        time.sleep(0.3)
+        logins = log().count("login")
+        time.sleep(0.5)
+        self.assertEqual(log().count("login"), logins)      # not in use: left alone
+
+    def wait_for(self, check, log):
+        end = time.time() + 10
+        while not check():
+            self.assertLess(time.time(), end, log())
+            time.sleep(0.05)
+
+    def run_watch_loop(self, name, kind, fstype):
         cam = os.path.join(self.mnt, "camera")
-        self.apply([{"dir": cam, "remote": "/x", "startup": True}], name="nas")
-        up, off, log = (os.path.join(self.root, n) for n in ("up", "off", "watch.log"))
-        text = read(self.paths.dispatcher("nas"))
-        for old, new in (("OFF=/run/saddle-up-nfs-nas.off\n", f"OFF={off}\n"),
+        res = self.apply([{"dir": cam, "remote": "/x", "startup": True}], name=name)
+        self.assertTrue(res["ok"], res)
+        su = os.path.join(self.root, "watch")
+        os.makedirs(su)
+        text = read(self.paths.dispatcher(name))
+        off = f"/run/{c.watch_unit(name, kind)[:-len('.service')]}.off"
+        for old, new in ((f"OFF={off}\n", f"OFF={su}/off\n"),
                          ("CHECK=5\n", "CHECK=0.1\n"),
+                         ("/proc/self/mounts", f"{su}/mounts"),
                          ('timeout 3 bash -c "</dev/tcp/$HOST/$PORT" 2>/dev/null',
-                          f'echo check >> {log}; [ -e {up} ]')):
+                          f'echo connect >> {su}/log; [ -e {su}/up ]')):
             self.assertIn(old, text)
             text = text.replace(old, new)
-        script = os.path.join(self.root, "watch.sh")
-        with open(script, "w") as f:
+        text = text.replace("pause=60", "pause=0.1")
+        with open(os.path.join(su, "script"), "w") as f:
             f.write(text)
-        mounted = os.path.join(self.root, "mounted")
-        for name, body in (("findmnt", f"[ -e {mounted} ]"),
-                           ("umount", f'echo "umount $*" >> {log}; rm -f {mounted}; exec sleep 5'),
-                           ("systemctl", f'echo "systemctl $*" >> {log}')):
-            with open(os.path.join(self.stubs, name), "w") as f:
+
+        def flag(what, on=True):
+            if what == "mounted":
+                with open(os.path.join(su, "mounts"), "w") as f:
+                    f.write(f"systemd-1 {cam} autofs rw 0 0\n"
+                            + f"x:/x {cam} {fstype} rw 0 0\n" * on)
+            elif on:
+                open(os.path.join(su, what), "w").close()
+            else:
+                os.remove(os.path.join(su, what))
+
+        def log():
+            return read(os.path.join(su, "log"))
+        for tool, body in (
+                ("umount", f'echo "umount $*" >> {su}/log; : > {su}/mounts; exec sleep 5'),
+                ("ping", f"echo ping >> {su}/log; [ -e {su}/up ] && [ ! -e {su}/no-ping ]"),
+                ("rclone", f"echo login >> {su}/log; [ -e {su}/up ] && exit 3; exit 1"),
+                ("systemctl", f'echo "systemctl $*" >> {su}/log')):
+            with open(os.path.join(self.stubs, tool), "w") as f:
                 f.write(f"#!/bin/bash\n{body}\n")
-        for path in (up, mounted, log):
-            open(path, "w").close()
+            os.chmod(f.name, 0o755)
+        for what in ("up", "mounted", "log"):
+            flag(what)
         env = dict(os.environ, PATH=self.stubs + ":" + os.environ["PATH"])
-        proc = subprocess.Popen(["bash", script, "watch"], env=env, start_new_session=True,
-                                stdout=subprocess.DEVNULL)
+        proc = subprocess.Popen(["bash", os.path.join(su, "script"), "watch"], env=env,
+                                start_new_session=True, stdout=subprocess.DEVNULL)
 
         def stop():
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
         self.addCleanup(stop)
 
-        def wait(what):
-            end = time.time() + 10
-            while what not in read(log):
-                self.assertLess(time.time(), end, what + "\n" + read(log))
-                time.sleep(0.05)
-        wait("check\ncheck\n")
-        self.assertNotIn("systemctl", read(log))            # server's there: hands off
-        os.remove(up)
-        wait("systemctl reset-failed")                      # didn't wait for umount's 5 s
-        got = [line for line in read(log).splitlines() if line != "check"]
-        self.assertEqual(got[:3], [f"umount -f -l {cam}",
+        look = "connect" if kind == "nfs" else "ping"
+        self.wait_for(lambda: log().count(look) > 4, log)
+        self.assertEqual(set(log().split()), {look})        # server's there: hands off
+        flag("up", False)
+        self.wait_for(lambda: "systemctl reset-failed" in log(), log)   # not umount's 5 s
+        got = [ln for ln in log().splitlines() if ln not in ("connect", "ping", "login")]
+        self.assertEqual(got[:3], [f"umount -c -f -l {cam}",
                                    f"systemctl stop {c.automount_unit(cam)}",
                                    f"systemctl stop {c.mount_unit(cam)}"])
-        open(up, "w").close()
-        wait(f"systemctl start --no-block {c.mount_unit(cam)}")
-        self.assertFalse(os.path.exists(off))
+        flag("up")
+        self.wait_for(lambda: f"systemctl start --no-block {c.mount_unit(cam)}" in log(), log)
+        self.assertFalse(os.path.exists(os.path.join(su, "off")))
+        return log, flag
 
     def test_mount_at_startup(self):
         """NFS mounts can be mounted at startup too (on Atomic as well): the network

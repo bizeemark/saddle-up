@@ -60,7 +60,7 @@ Other features:
 28. Unplug the NFS link: within a few seconds the shares unmount and Dolphin doesn't freeze;
     plug back in and they mount again. Then shut down the NAS itself: the same within about
     20 seconds, the app shows Off, and they mount again once it's back. `journalctl -u
-    saddle-up-nfs-<name>` shows both.
+    saddle-up-nfs-<name>` shows both. Same for the computer behind an SSH and an SMB mount.
 29. Rename `nfs` to another name with **Edit**: one password prompt, the shares stay
     mounted and keep working, `ls /etc/rclone` shows only the new name's files.
 30. Select an NFS mount → **Clone mount…**: the dialog opens in its parent folder with the

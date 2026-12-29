@@ -58,6 +58,24 @@ For **Remove mount** the question comes when you click **Apply changes**; in the
 still in use (a window open in it) is retried for a few seconds, and if it still can't be
 deleted the app tells you which one and why.
 
+### When a server disappears on Linux
+
+SSH, SMB and NFS connections each have a small service (`saddle-up-ssh-<name>.service`, or
+`-smb-` / `-nfs-`) that checks every 5 seconds that the server is still there: with a ping, or
+for NFS on port 2049. After three misses in a row (about 20 to 30 seconds) the folders are
+unmounted by force, so file managers don't stay frozen, and mounted again when the server is
+back. Losing this computer's own network does the same at once.
+
+- **Servers that don't answer pings** (Windows doesn't by default) are asked on their own port
+  instead, every 15 seconds for SMB. For SSH it's a quick login once a minute, and only while
+  something is mounted, so it can take a minute or two to notice.
+- **Files being written:** over SSH and SMB, files not uploaded yet stay in rclone's cache and
+  are sent when the server is back. Over NFS, a program in the middle of writing usually waits
+  and carries on. Either way, a file being written at that moment can be cut short.
+- **Cloud storage and WebDAV** mounts notice only changes in this computer's own network.
+- **Connections from before this was added** get the service when their mounts are next
+  applied: edit the connection and save it unchanged.
+
 ### SMB, WebDAV and cloud storage
 
 **New connection** → pick the Type. SMB, WebDAV/Nextcloud, S3 and Backblaze B2 ask for an
@@ -113,18 +131,6 @@ as a checkbox (with a box for its value where it takes one: version, timeout, re
 connections, block sizes, cache times…), presets for *Fast, always-on server* and
 *Tolerant*, a box for anything else, and the resulting options. Hover over an option or
 press its **?** for what it does; **What do these mean?** explains them all.
-
-#### When an NFS server disappears on Linux
-
-A small service per NFS connection (`saddle-up-nfs-<name>.service`) checks every 5 seconds
-that the server answers on port 2049. After three misses in a row (about 20 seconds) it
-unmounts the shares by force, so file managers don't stay frozen even with `hard`, and mounts
-them again when the server is back. Losing this computer's own network does the same at once.
-A program that was in the middle of writing a file usually waits and carries on when the
-server is back, but a file being written can also be cut short.
-
-Connections set up before this was added get the service the next time their mounts are
-applied: edit the connection and save it unchanged.
 
 #### When a server disappears on FreeBSD
 

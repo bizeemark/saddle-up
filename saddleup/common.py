@@ -23,7 +23,8 @@ connection is. The app browses with its own copy of the conf in
                                        docs (links, web, office, hide)...
     /var/cache/rclone-<name>           rclone's VFS cache
     /etc/NetworkManager/dispatcher.d/99-rclone-<name>
-    /etc/systemd/system/saddle-up-nfs-<name>.service    NFS: runs that script's watch loop
+    /etc/systemd/system/saddle-up-<ssh|smb|nfs>-<name>.service
+                                       runs that script's watch loop (Linux)
 """
 
 from __future__ import annotations
@@ -1060,9 +1061,13 @@ def service_unit(path: str) -> str:
     return "rclone-" + systemd_escape_path(path) + ".service"
 
 
-def nfs_watch_unit(name: str) -> str:
-    """The service that checks an NFS connection's server is still there."""
-    return f"saddle-up-nfs-{name}.service"
+# Connections whose server Linux checks all the time, with the word for them in unit names
+WATCHED_KINDS = {"sftp": "ssh", "smb": "smb", "nfs": "nfs"}
+
+
+def watch_unit(name: str, kind: str) -> str:
+    """The service that checks a connection's server is still there."""
+    return f"saddle-up-{WATCHED_KINDS[kind]}-{name}.service"
 
 
 # ---------------------------------------------------------------- state
