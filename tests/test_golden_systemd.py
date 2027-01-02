@@ -65,7 +65,8 @@ class GoldenSystemd(HelperTestCase):
         calls = self.calls()
         new_calls = calls[self._seen_calls:]
         self._seen_calls = len(calls)
-        answer = {k: v for k, v in result.items() if k not in ("pubkey",)}
+        # nfs_utils says whether this computer has mount.nfs, so it isn't the same everywhere
+        answer = {k: v for k, v in result.items() if k not in ("pubkey", "nfs_utils")}
         self.steps.append({
             "step": step,
             "result": self.normalize_tree(answer),

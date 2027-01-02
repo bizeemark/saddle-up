@@ -328,7 +328,8 @@ class NfsWatchTests(unittest.TestCase):
         self.assertNotIn("umount " + self.dir, self.text("calls"))     # that would hang
         self.flag("up")
         self.wait(lambda: self.there("mounted"), "mounts again")
-        self.assertEqual(self.text("log").count("Mounted nas:/x"), 2)
+        # The line comes just after the mount itself
+        self.wait(lambda: self.text("log").count("Mounted nas:/x") == 2, "logs both mounts")
         proc.terminate()
         self.assertEqual(proc.wait(timeout=5), 0)
 
