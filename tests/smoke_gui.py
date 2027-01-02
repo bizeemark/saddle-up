@@ -407,6 +407,49 @@ def main():
     win.act_search_mount.trigger()
     searcher().trigger()
     assert not searcher().isChecked() and "file search" not in win.table.item(1, 2).text()
+
+    # The same choice as boxes in the mount and connection dialogs
+    lap = win.current()
+    opts = lambda: ["not in file search" in win.table.item(r, 2).text() for r in range(2)]
+    jobs = []
+    real_exec, real_run = gui.QDialog.exec, win.jobs.run
+
+    def accept(change):
+        def run(dlg):
+            wait(qapp, 0.2)                            # the folder list
+            change(dlg)
+            dlg._check()
+            return dlg.result()
+        gui.AddMountDialog.exec = gui.ConnectionDialog.exec = run
+    win.jobs.run = lambda *a, **k: jobs.append(k.get("busy"))
+    try:
+        win.table.selectRow(0)
+        accept(lambda d: d.search_out.setChecked(True))
+        win.edit_mount()
+        assert opts() == [True, False] and win.desired == win.saved, (opts(), win.desired)
+        seen = []
+        accept(lambda d: seen.append((d.search_out.checkState(), d.search_choice())))
+        win.edit_connection()                          # mixed, untouched: an ordinary save
+        assert seen == [(gui.Qt.CheckState.PartiallyChecked, None)], seen
+        assert opts() == [True, False] and len(jobs) == 1, jobs
+        accept(lambda d: d.search_out.setCheckState(gui.Qt.CheckState.Checked))
+        win.edit_connection()                          # only the box: nothing else to save
+        assert opts() == [True, True] and len(jobs) == 1, jobs
+        fresh = gui.AddMountDialog(win, backend, lap, lambda p: None)
+        assert fresh.search_out.isChecked()            # a new mount of a kept-out connection
+        fresh.close()
+        accept(lambda d: d.search_out.setChecked(False))
+        win.edit_connection()
+        assert opts() == [False, False] and len(jobs) == 1, jobs
+        backend.search_available = lambda: False       # no KDE indexer: no box
+        for d in (gui.AddMountDialog(win, backend, lap, lambda p: None),
+                  gui.ConnectionDialog(win, lap, "alex", set(), backend)):
+            assert not d.has_search and not d.search_out.isVisibleTo(d)
+            d.close()
+        del backend.search_available
+    finally:
+        gui.AddMountDialog.exec = gui.ConnectionDialog.exec = real_exec
+        win.jobs.run = real_run
     win.statusBar().clearMessage()
 
     # Import: prefilled dialog for an exported SSH connection

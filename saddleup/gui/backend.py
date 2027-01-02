@@ -349,6 +349,7 @@ class Backend:
             raise BackendError(f"KDE's file search settings couldn't be changed: {e}") from e
 
     def copy_search(self, old_dir: str, new_dir: str) -> None:
+        """For the terminal's clone; the window's dialog has its own box."""
         filesearch.copy(old_dir, new_dir)
 
     def sync_search(self) -> None:
@@ -1078,9 +1079,6 @@ class FakeBackend(Backend):
     def set_search_out(self, conn, mount_dir, out):
         self._demo_search = filesearch.choose(self._demo_search, conn, mount_dir, out)
         return ""
-
-    def copy_search(self, old_dir, new_dir):
-        pass
 
     def sync_search(self):
         pass

@@ -955,6 +955,10 @@ STORAGE_TYPES: dict[str, StorageType] = {
 }
 # What each setting of the SSH and Google Drive forms and the mount dialog is for
 # (the other types keep theirs on their fields)
+SEARCH_HELP = ("Keep out of KDE's file search", "KDE's indexer otherwise reads through every "
+               "file in the folders it searches, over the network too. This is your own "
+               "setting: it works as soon as you save, and the files stay as they are. On a "
+               "connection it covers all its mounts, later ones too.")
 FORM_HELP = {
     "sftp": [
         ("Remote address", "The other computer, by IP address or hostname (e.g. "
@@ -996,6 +1000,7 @@ FORM_HELP = {
          "Startup doesn't wait for it, and if the remote is off it mounts when opened. "
          "Unticked, it mounts only when something opens the folder. Together with an "
          "Unmount when idle time, it's mounted at startup and unmounted once unused."),
+        SEARCH_HELP,
         ("New remote files show up within", "How long the folder list is remembered. "
          "Shorter shows files added elsewhere sooner but asks the remote more often. "
          "(Not for NFS, which asks the server itself.)"),

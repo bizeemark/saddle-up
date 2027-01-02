@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import os
 import socket
@@ -446,6 +447,23 @@ class ConnectionDialog(QDialog):
         base_row.addWidget(self.mount_base, 1)
         base_row.addWidget(browse_base)
         top.addRow("Mount folder:", base_row)
+        # KDE's file search: this user's own setting, for every mount of the connection
+        self.search_out = QCheckBox("Keep all its mounts out of KDE's file search")
+        self.search_out.setToolTip("Mounts added later are kept out too. Half ticked: only "
+                                   "some are kept out now, and saving leaves that as it is.")
+        self.has_search = bool(backend and backend.search_available())
+        if self.has_search:
+            if existing:
+                state = backend.search_state()
+                outs = {filesearch.is_out(state, existing.name, m.dir)
+                        for m in existing.mounts} or {existing.name in state["connections"]}
+                if len(outs) == 2:
+                    self.search_out.setTristate(True)
+                    self.search_out.setCheckState(Qt.CheckState.PartiallyChecked)
+                else:
+                    self.search_out.setChecked(outs == {True})
+            top.addRow("", self.search_out)
+        self._search_was = self.search_out.checkState()
 
         # SSH page
         ssh = source if source and source.is_ssh else None
@@ -554,7 +572,8 @@ class ConnectionDialog(QDialog):
              ("Mount folder", "Where Add mount… suggests this connection's new mounts, on "
               "this computer only (not exported). Leave it empty to use the default folder "
               "from More → Preferences. If it doesn't exist yet, Saddle Up offers to create "
-              "it. Mounts it already has don't move.")] + c.form_help(self.kind_key())))
+              "it. Mounts it already has don't move.")]
+            + ([c.SEARCH_HELP] if self.has_search else []) + c.form_help(self.kind_key())))
         layout = QVBoxLayout(self)
         layout.addLayout(top)
         layout.addWidget(self.pages)
@@ -573,6 +592,13 @@ class ConnectionDialog(QDialog):
                                                   start or "/")
         if chosen:
             self.mount_base.setText(chosen)
+
+    def search_choice(self) -> bool | None:
+        """Keep all its mounts out of KDE's file search? None: leave it as it was."""
+        now = self.search_out.checkState()
+        if now in (self._search_was, Qt.CheckState.PartiallyChecked):
+            return None
+        return now == Qt.CheckState.Checked
 
     def mount_base_value(self) -> str | None:
         """The connection's own folder for new mounts (validated in _check), or None."""
@@ -953,6 +979,16 @@ class AddMountDialog(QDialog):
             form.addRow("Unmount when idle:", self.idle)
         if self.has_startup:
             form.addRow("", self.startup)
+        # Not part of the mount: this user's own setting, kept apart from it
+        self.search_out = QCheckBox("Keep out of KDE's file search")
+        self.search_out.setToolTip("KDE's indexer then doesn't read through the files here. "
+                                   "Works as soon as you save, without Apply changes.")
+        self.has_search = backend.search_available()
+        if self.has_search:
+            state = backend.search_state()
+            self.search_out.setChecked(filesearch.is_out(state, conn.name,
+                                                         src.dir if src else ""))
+            form.addRow("", self.search_out)
 
         # Encrypted folders (TrueNAS Cloud Sync's Remote Encryption is rclone crypt)
         self.result_secret: tuple[str, str] | None = None
@@ -1016,6 +1052,7 @@ class AddMountDialog(QDialog):
                                              "Hide encrypted folders"))
             and (self.has_idle or r[0] != "Unmount when idle")
             and (self.has_startup or r[0] != "Mount at startup")
+            and (self.has_search or r != c.SEARCH_HELP)
             and not (conn.is_ssh and r[0] in ("Encrypted folder", "Hide encrypted folders"))]))
 
         layout = QVBoxLayout(self)
@@ -2206,6 +2243,7 @@ class MainWindow(QMainWindow):
                                self.backend, prefill=prefill)
         if dlg.exec():
             self._save_mount_base(dlg.name.text().strip(), dlg)
+            self._save_conn_search(dlg.name.text().strip(), dlg)
             self._setup_from(dlg, new=True, then=then)
         elif then:
             then("")                                   # skipped: go on with the next one
@@ -2221,6 +2259,10 @@ class MainWindow(QMainWindow):
         new_name = dlg.name.text().strip()
         if new_name == conn.name:
             self._save_mount_base(conn.name, dlg)
+            if dlg.search_choice() is not None:
+                self._save_conn_search(conn.name, dlg)
+                if not dlg.changed_besides_name(conn):
+                    return                  # nothing for the helper: no password to ask
             self._setup_from(dlg, new=False)
             return
         other_changes = dlg.changed_besides_name(conn)
@@ -2236,6 +2278,7 @@ class MainWindow(QMainWindow):
             self.desired.pop(conn.name, None)
             self.saved.pop(conn.name, None)
             self.reload(select=new_name)
+            self._save_conn_search(new_name, dlg)
             if result.get("busy"):
                 QMessageBox.information(
                     self, "Renamed", "These were in use and switch over once they're "
@@ -2849,6 +2892,7 @@ class MainWindow(QMainWindow):
             mounts[:] = [m for m in mounts if m.dir != new.dir] + [new]
             self._keep_secret(conn.name, new.dir, dlg.result_secret)
             self._fill_table()
+            self._save_mount_search(dlg, new.dir)
 
     def _mount_menu(self, pos):
         if self.table.itemAt(pos) is None:
@@ -2896,10 +2940,31 @@ class MainWindow(QMainWindow):
         if m:
             self._set_search(m.dir, out)
 
-    def _set_search(self, mount_dir: str | None, out: bool):
-        conn = self._saved_connection()
+    def _save_mount_search(self, dlg: AddMountDialog, mount_dir: str):
+        """The mount dialog's choice, when it isn't how things are already."""
+        out = dlg.search_out.isChecked()
+        if dlg.has_search and out != filesearch.is_out(self.backend.search_state(),
+                                                       dlg.conn.name, mount_dir):
+            self._set_search(mount_dir, out)
+
+    def _save_conn_search(self, name: str, dlg: ConnectionDialog):
+        out = dlg.search_choice()
+        if out is not None:
+            self._set_search(None, out, name)
+
+    def _set_search(self, mount_dir: str | None, out: bool, name: str | None = None):
+        """name: a connection other than the current one, maybe not set up yet."""
+        if name is None:
+            conn = self._saved_connection()
+        else:
+            conn = next((x for x in self.connections if x.name == name),
+                        Connection(name, "", 0, ""))
         if not conn:
             return
+        # With the mounts that aren't applied yet, which have a choice too
+        saved = {m.dir for m in conn.mounts}
+        conn = dataclasses.replace(conn, mounts=conn.mounts + [
+            m for m in self.desired.get(conn.name, []) if m.dir not in saved])
         try:
             note = self.backend.set_search_out(conn, mount_dir, out)
         except BackendError as e:
@@ -2929,8 +2994,8 @@ class MainWindow(QMainWindow):
                 pending = self.crypt_secrets.get(conn.name, {}).get(dlg.result_copy_from)
                 self._keep_secret(conn.name, new.dir,
                                   pending or ("", "", dlg.result_copy_from))
-            self.backend.copy_search(m.dir, new.dir)
             self._fill_table()
+            self._save_mount_search(dlg, new.dir)
             self.statusBar().showMessage(f"Cloned to {new.dir}: Apply changes to mount it.",
                                          6000)
 
@@ -2949,7 +3014,7 @@ class MainWindow(QMainWindow):
             new.disabled, new.server_disabled = m.disabled, m.server_disabled
             mounts = self.desired.setdefault(conn.name, [])
             mounts[:] = [new if x.dir == m.dir else x for x in mounts]
-            self.backend.copy_search(m.dir, new.dir)
+            self._save_mount_search(dlg, new.dir)
             self._keep_secret(conn.name, new.dir, dlg.result_secret)
             self._fill_table()
 

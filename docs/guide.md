@@ -225,6 +225,10 @@ the network from end to end. To keep it out:
 - **A whole connection:** right-click it in the list on the left and tick **Keep all out of
   KDE's file search**. Mounts you add to it later are kept out too.
 
+The same boxes are in **Edit mount…**, **Add mount…** and the connection's **Edit**. There the
+connection's box is half ticked when only some of its mounts are kept out; saving it like that
+changes nothing.
+
 It works at once: no password, no Apply changes, and nothing is unmounted. Anything already
 indexed there is dropped. The Options column says "not in file search". Untick it to let KDE
 look there again; folders you left out yourself in System Settings stay left out. It's your

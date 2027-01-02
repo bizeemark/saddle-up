@@ -82,3 +82,5 @@ Other features:
     Settings → File Search lists the folder as not indexed, and `balooctl6 status <a file in
     it>` says it isn't indexed. Untick: the folder is off the list again. The same for a whole
     connection from the list on the left, then add a mount to it: that one is left out too.
+    The boxes in **Edit mount…** and the connection's **Edit** show the same, and saving the
+    connection with only that box changed asks for no password.
