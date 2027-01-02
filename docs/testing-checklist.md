@@ -77,3 +77,8 @@ Other features:
     connection (keep its key on the remote), then **Restore from backup…** that file: a
     wrong passcode is refused, the right one restores the connection with the same key
     and its mount works, with no password asked for the remote.
+34. On Plasma, with a mount inside an indexed folder: right-click the mount and tick **Keep out
+    of KDE's file search**. No password is asked, Options says "not in file search", System
+    Settings → File Search lists the folder as not indexed, and `balooctl6 status <a file in
+    it>` says it isn't indexed. Untick: the folder is off the list again. The same for a whole
+    connection from the list on the left, then add a mount to it: that one is left out too.

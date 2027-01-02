@@ -19,6 +19,7 @@ import textwrap
 
 from . import backup as bk
 from . import common as c
+from . import filesearch
 from . import vault
 from .common import Connection, Mount
 from .gui.backend import Backend, BackendError, Cancelled
@@ -187,6 +188,7 @@ class CLI:
         if not conns:
             say("No connections yet. Add one with 'saddle-up-cli add'.")
         mode = self.b.mode()
+        search = self.b.search_state()
         for conn in conns:
             say(f"{conn.name}  ({conn.describe()})"
                 + ("  DISABLED" if c.connection_disabled(conn.mounts) else ""))
@@ -201,7 +203,9 @@ class CLI:
                                     [c.startup_note(m)] if conn.is_nfs and m.startup
                                     and self.has_startup(conn) else [])
                                  + (["encrypted"] if m.crypt else [])
-                                 + (["hides encrypted"] if m.hide_crypt else []))
+                                 + (["hides encrypted"] if m.hide_crypt else [])
+                                 + (["not in file search"] if filesearch.is_out(
+                                     search, conn.name, m.dir) else []))
                 say(f"    {STATUS_MARKS.get(st.state, ' ')} {m.dir:<28} ← {m.remote}"
                     f"   [{st.text}; {opts}]")
         legacy = c.legacy_remotes(self.b.paths)
@@ -682,6 +686,7 @@ class CLI:
                     m.idle, startup=m.startup)
         c.join_connection(new, conn.mounts)
         secrets = {new_local: ("", "", m.dir)} if m.crypt else None
+        self.b.copy_search(m.dir, new_local)
         self.apply(conn.name, conn.mounts + [new], secrets=secrets)
 
     def cmd_edit_mount(self, local: str, remote: str | None, read_only: bool | None,
@@ -775,6 +780,26 @@ class CLI:
             return
         self.apply(conn.name, c.set_startup(conn.mounts, on),
                    f"Setting Mount at startup {'on' if on else 'off'} for '{conn.name}'")
+
+    def cmd_file_search(self, target: str, on: bool) -> None:
+        """KDE's file search on or off for a mount (its folder), a connection (its name)
+        or 'all' connections. The user's own setting: no sudo, and nothing remounts."""
+        if not self.b.search_available():
+            raise BackendError("KDE's file search (Baloo) isn't installed on this computer.")
+        if target.startswith("/"):
+            conn, m = self.find_mount(target)
+            picks = [(conn, m.dir, m.dir)]
+        elif target == "all" and "all" not in {x.name for x in self.connections()}:
+            picks = [(x, None, f"'{x.name}'") for x in self.connections()]
+        else:
+            conn = self.find(target)
+            picks = [(conn, None, f"'{conn.name}'")]
+        for conn, only, what in picks:
+            note = self.b.set_search_out(conn, only, not on)
+            ok(f"{what}: " + ("KDE's file search may look there again" if on
+                              else "kept out of KDE's file search"))
+            if note:
+                say(f"  {note}")
 
     def cmd_logs(self, local: str) -> None:
         conn, m = self.find_mount(local)
@@ -1250,6 +1275,10 @@ def parser() -> argparse.ArgumentParser:
                         "connection")
     st.add_argument("name")
     st.add_argument("state", choices=["on", "off"])
+    fs = sub.add_parser("file-search", help="let KDE's file search look in a mount or a "
+                        "whole connection (on), or keep it out (off)")
+    fs.add_argument("target", help="a mount's local folder, a connection's name, or 'all'")
+    fs.add_argument("state", choices=["on", "off"])
     sub.add_parser("logs", help="a mount's log").add_argument("local")
     b = sub.add_parser("browse", help="list a remote folder's subfolders")
     b.add_argument("name")
@@ -1321,6 +1350,8 @@ def main(argv: list[str] | None = None, backend: Backend | None = None) -> int:
             cli.cmd_toggle(args.local, cmd == "mount")
         elif cmd == "startup":
             cli.cmd_startup(args.name, args.state == "on")
+        elif cmd == "file-search":
+            cli.cmd_file_search(args.target, args.state == "on")
         elif cmd in ("disable", "enable"):
             cli.cmd_disable(args.target, cmd == "disable")
         elif cmd == "logs":

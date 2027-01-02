@@ -5,6 +5,17 @@ The numbered "README checklist" steps mentioned below are now in
 The README is now short; the details it used to hold are in [docs/guide.md](docs/guide.md) and
 [docs/development.md](docs/development.md).
 
+## Keeping mounts out of KDE's file search (2027-01-01)
+
+Per mount and per connection, in the right-click menus and `saddle-up-cli file-search`. Works at
+once, as the user: nothing goes through the helper and no mount restarts
+(`saddleup/filesearch.py`). `balooctl6 config add` isn't used because it dropped an earlier folder
+from the list when it added the next one.
+
+Tried with the real indexer (Plasma 6) in a throwaway home: a file already indexed left the index
+at once, its neighbour stayed. Not tried yet: the app's menus in a real Plasma session with a
+busy indexer (checklist step 34).
+
 ## NFS server shut down, on Linux (2026-12-28)
 
 The user shut down the NAS: its NFS mounts still showed Mounted and Dolphin froze. The

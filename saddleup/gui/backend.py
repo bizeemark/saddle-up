@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from .. import backup as bk
 from .. import vault
 from .. import common as c
+from .. import filesearch
 from .. import mountsys
 from ..common import Connection, Mount
 from ..sysutil import is_mounted
@@ -280,7 +281,9 @@ class Backend:
         data: dict = {"name": name, "mounts": rows}
         if clean_dirs:
             data.update(clean_parents=list(clean_dirs), keep=self.cleanup_keep())
-        return self.run_helper("apply", data=data)
+        result = self.run_helper("apply", data=data)
+        self.sync_search()
+        return result
 
     def crypt_check(self, conn: Connection, remote: str, mode: str, password: str,
                     salt: str) -> list[str]:
@@ -323,7 +326,37 @@ class Backend:
             os.unlink(self.user_drive_conf(name))
         except FileNotFoundError:
             pass
+        filesearch.forget(name)
+        self.sync_search()
         return result
+
+    # ---------------------------------------------------------- KDE's file search
+    def search_available(self) -> bool:
+        return filesearch.available()
+
+    def search_state(self) -> dict:
+        return filesearch.load_state()
+
+    def set_search_out(self, conn: Connection, mount_dir: str | None, out: bool) -> str:
+        """Keep one mount, or (mount_dir None) the whole connection, out of KDE's file
+        search, or let it in again. At once, without root. Returns a note, maybe empty."""
+        state = filesearch.choose(filesearch.load_state(), conn, mount_dir, out)
+        try:
+            filesearch.sync(self.load(), state)
+            return filesearch.note([mount_dir] if mount_dir else [m.dir for m in conn.mounts],
+                                   out)
+        except (filesearch.SearchError, OSError, UnicodeDecodeError) as e:
+            raise BackendError(f"KDE's file search settings couldn't be changed: {e}") from e
+
+    def copy_search(self, old_dir: str, new_dir: str) -> None:
+        filesearch.copy(old_dir, new_dir)
+
+    def sync_search(self) -> None:
+        """After mounts changed. Never in the way of the change itself."""
+        try:
+            filesearch.sync(self.load())
+        except (filesearch.SearchError, c.StateLocked, OSError, UnicodeDecodeError):
+            pass
 
     def prepare_drive(self, name: str, client_id: str, secret: str, token: str | None,
                       source: str, team_drive: str = "", source_name: str = "",
@@ -397,6 +430,7 @@ class Backend:
             text = re.sub(rf"^\[{re.escape(old)}\]$", f"[{new}]", text, flags=re.M)
             self._write_user_text(new, text)
             os.remove(src)
+        filesearch.rename(old, new)
         return result
 
     def adopt_nfs(self, host: str, name: str) -> dict:
@@ -531,6 +565,7 @@ class Backend:
                 continue
             conf = bk.files_for(data, name).get(f"{name}.conf", b"").decode("utf-8", "replace")
             self._write_user_text(name, bk.conf_section(conf, name))
+        self.sync_search()
         return result
 
     # ---------------------------------------------------------- Flatpak access
@@ -1031,6 +1066,24 @@ class FakeBackend(Backend):
 
     def rclone_installed(self):
         return True
+
+    _demo_search: dict = {"connections": [], "mounts": [], "added": []}
+
+    def search_available(self):
+        return True
+
+    def search_state(self):
+        return self._demo_search
+
+    def set_search_out(self, conn, mount_dir, out):
+        self._demo_search = filesearch.choose(self._demo_search, conn, mount_dir, out)
+        return ""
+
+    def copy_search(self, old_dir, new_dir):
+        pass
+
+    def sync_search(self):
+        pass
 
     def status(self, mount):
         return _status(self.states.get(mount.dir, "not-applied") if mount.active

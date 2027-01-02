@@ -9,6 +9,8 @@
   scripts on FreeBSD), and checks every input itself.
 - `saddleup/common.py`: the file formats, validation and the storage types
   (`STORAGE_TYPES`: each type is a list of fields), shared by both.
+- `saddleup/filesearch.py`: keeps mounts out of KDE's file search (Baloo). Runs as the user:
+  the choice is in `~/.config/saddle-up/settings.json`, the result in `baloofilerc`.
 - `saddleup/cli.py` (`saddle-up-cli`): the terminal version, using the same backend.
 
 Files per connection: `/etc/rclone/<name>.conf`,

@@ -392,6 +392,23 @@ def main():
     assert any("at startup" in x.text() for x in win.connection_menu().actions())
     win.conn_list.setCurrentRow(row)
 
+    # KDE's file search: at once for a connection or a mount, nothing left to apply
+    searcher = lambda: next(x for x in win.connection_menu().actions() if "file search" in x.text())
+    assert searcher().isCheckable() and not searcher().isChecked()
+    searcher().trigger()
+    assert searcher().isChecked() and win.desired == win.saved
+    assert all("not in file search" in win.table.item(r, 2).text() for r in range(2))
+    win.table.selectRow(0)
+    assert win._search_action(win.act_search_mount, win.selected_mount())
+    assert win.act_search_mount.isChecked()
+    win.act_search_mount.trigger()                     # one mount out of the whole
+    assert not searcher().isChecked()
+    assert ["not in file search" in win.table.item(r, 2).text() for r in range(2)] == [False, True]
+    win.act_search_mount.trigger()
+    searcher().trigger()
+    assert not searcher().isChecked() and "file search" not in win.table.item(1, 2).text()
+    win.statusBar().clearMessage()
+
     # Import: prefilled dialog for an exported SSH connection
     data = backend.export_data(backend.connections)
     assert all("pass" not in json.dumps(d) for d in data["connections"])

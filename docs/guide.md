@@ -3,7 +3,7 @@
 How each feature works, in detail. To install Saddle Up, see the [README](../README.md#install).
 
 - **Connections and mounts:** [SSH connections and mounts](#ssh-connections-and-mounts) · [SMB, WebDAV and cloud storage](#smb-webdav-and-cloud-storage) · [Google Drive](#google-drive) · [NFS shares](#nfs-shares) · [Encrypted folders](#encrypted-folders)
-- **Managing mounts:** [Startup and idle](#startup-and-idle) · [Disabling a mount or a connection](#disabling-a-mount-or-a-connection) · [Cloning a mount](#cloning-a-mount) · [Renaming a connection](#renaming-a-connection) · [Default folder for new mounts](#default-folder-for-new-mounts)
+- **Managing mounts:** [Startup and idle](#startup-and-idle) · [KDE's file search](#kdes-file-search) · [Disabling a mount or a connection](#disabling-a-mount-or-a-connection) · [Cloning a mount](#cloning-a-mount) · [Renaming a connection](#renaming-a-connection) · [Default folder for new mounts](#default-folder-for-new-mounts)
 - **Backups and moving computers:** [Backups](#backups) · [Copying connections to another computer](#copying-connections-to-another-computer)
 - **Everything else:** [Terminal version](#terminal-version) · [Flatpak apps](#flatpak-apps) · [KDE Plasma and GNOME](#kde-plasma-and-gnome) · ["Settings are readable by root only"](#settings-are-readable-by-root-only) · [Help in the app](#help-in-the-app)
 
@@ -213,6 +213,30 @@ connection at once (an NFS server with many shares), right-click the connection:
 all at startup** or **Mount none at startup**, then **Apply changes**. In a terminal:
 `saddle-up-cli edit-mount /var/mnt/projects --idle never` and `--startup` or
 `--no-startup`, or `saddle-up-cli startup truenas on` for a whole connection.
+
+### KDE's file search
+
+On Plasma, KDE's file search (Baloo) reads every file in your home folder, and in any folder
+you added in System Settings, to index it. It leaves out the network shares it recognizes,
+but rclone's mounts don't look like those, so a mount inside an indexed folder is read over
+the network from end to end. To keep it out:
+
+- **One mount:** right-click it and tick **Keep out of KDE's file search**.
+- **A whole connection:** right-click it in the list on the left and tick **Keep all out of
+  KDE's file search**. Mounts you add to it later are kept out too.
+
+It works at once: no password, no Apply changes, and nothing is unmounted. Anything already
+indexed there is dropped. The Options column says "not in file search". Untick it to let KDE
+look there again; folders you left out yourself in System Settings stay left out. It's your
+own setting, so other users of the computer choose for themselves, and it isn't part of
+backups or exports.
+
+If a mount is somewhere KDE doesn't index, such as `/var/mnt` with KDE's own defaults, Saddle
+Up says so. Then something else is keeping the indexer busy (`balooctl6 monitor` shows what
+it's reading), but ticking the box does no harm.
+
+In a terminal: `saddle-up-cli file-search nas off`, a mount's folder in place of `nas` for
+just that one, or `all` for every connection; `on` lets KDE in again.
 
 ### Disabling a mount or a connection
 

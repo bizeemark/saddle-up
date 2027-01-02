@@ -21,7 +21,8 @@ and Saddle Up keeps it mounted for you. There's a terminal version too, `saddle-
 - **See what's happening:** live status, logs and a connection test for every mount.
 - **Copes with lost connections:** mounts let go when a server or network disappears, so
   your file manager doesn't stay frozen, and come back by themselves.
-- **Your choice per mount:** read-only, cache size, mount at startup, unmount when idle.
+- **Your choice per mount:** read-only, cache size, mount at startup, unmount when idle,
+  kept out of KDE's file search.
 - **Encrypted folders:** open rclone-encrypted folders, such as TrueNAS Cloud Sync backups.
 - **Backups:** save your setup on a schedule, with passwords and keys locked by a passcode.
 - **Easy to move:** export your connections and import them on another computer.

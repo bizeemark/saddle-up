@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from .. import backup as bk
 from .. import vault
 from .. import common as c
+from .. import filesearch
 from ..common import Connection, Mount
 from .backend import Backend, BackendError, Cancelled, FakeBackend
 from .desktop import is_dark, is_gnome, use_desktop_style
@@ -1757,6 +1758,13 @@ class MainWindow(QMainWindow):
         # to have many shares)
         self.act_startup_conn = QAction(theme_icon("system-run"), "Mount all at startup", self)
         self.act_startup_conn.triggered.connect(self.startup_connection)
+        # Right-click menus only too; these work at once, without Apply
+        self.act_search_conn = QAction("Keep all out of KDE's file search", self)
+        self.act_search_mount = QAction("Keep out of KDE's file search", self)
+        for act, slot in ((self.act_search_conn, self.search_connection),
+                          (self.act_search_mount, self.search_mount)):
+            act.setCheckable(True)
+            act.triggered.connect(slot)
         self.act_test = action("Test", "network-connect", self.test_connection)
         self.act_test.setToolTip("Check the connection and every mount's folder, with the "
                                  "mounts' own key, password or sign-in")
@@ -1933,6 +1941,7 @@ class MainWindow(QMainWindow):
         try:
             conns = self.backend.load()
             self.banner.hide()
+            self.backend.sync_search()      # KDE's own settings page can drop entries
         except c.StateLocked:
             self.banner.show()
             conns = []
@@ -2087,6 +2096,7 @@ class MainWindow(QMainWindow):
         self.table.setRowCount(len(mounts))
         saved_dirs = {m.dir for m in self.saved.get(conn.name, [])} if conn else set()
         on_demand = bool(conn and not conn.is_nfs and self.backend.mode() == "automount")
+        search = self.backend.search_state()
         for r, m in enumerate(mounts):
             opts = ", ".join(filter(None, ["read-only" if m.read_only else "read/write"] + (
                 [] if conn.is_nfs else [f"refresh {m.refresh}", f"cache {m.cache}"]) + [
@@ -2094,7 +2104,9 @@ class MainWindow(QMainWindow):
                                            c.startup_note(m) if conn.is_nfs and c.has_startup(
                                                self.backend.mode(), conn.kind) else "",
                                            "encrypted" if m.crypt else "",
-                                           "hides encrypted" if m.hide_crypt else ""]))
+                                           "hides encrypted" if m.hide_crypt else "",
+                                           "not in file search" if filesearch.is_out(
+                                               search, conn.name, m.dir) else ""]))
             status = self.statuses.get(m.dir)
             if m.dir not in saved_dirs or m not in self.saved.get(conn.name, []):
                 state, text = "not-applied", ("Not applied yet" if m.active
@@ -2849,7 +2861,55 @@ class MainWindow(QMainWindow):
                 continue
             act = menu.addAction(b.icon(), b.text(), b.click)
             act.setEnabled(b.isEnabled())
+        if self._search_action(self.act_search_mount, self.selected_mount()):
+            menu.addSeparator()
+            menu.addAction(self.act_search_mount)
         menu.exec(self.table.viewport().mapToGlobal(pos))
+
+    # ---------------------------------------------------------- KDE's file search
+    def _saved_connection(self) -> Connection | None:
+        """The current connection as it's set up now, without changes not applied yet."""
+        conn = self.current()
+        return next((x for x in self.connections if conn and x.name == conn.name), None)
+
+    def _search_action(self, act: QAction, mount: Mount | None = None) -> bool:
+        """Tick the menu entry as things are now; False when it doesn't belong there."""
+        conn = self._saved_connection()
+        if not (conn and self.backend.search_available()):
+            return False
+        state = self.backend.search_state()
+        if act is self.act_search_conn:
+            dirs = [m.dir for m in conn.mounts]
+            act.setChecked(bool(dirs) and all(filesearch.is_out(state, conn.name, d)
+                                              for d in dirs))
+            return bool(dirs)
+        if mount is None or mount.dir not in {m.dir for m in conn.mounts}:
+            return False                            # not applied yet
+        act.setChecked(filesearch.is_out(state, conn.name, mount.dir))
+        return True
+
+    def search_connection(self, out: bool):
+        self._set_search(None, out)
+
+    def search_mount(self, out: bool):
+        m = self.selected_mount()
+        if m:
+            self._set_search(m.dir, out)
+
+    def _set_search(self, mount_dir: str | None, out: bool):
+        conn = self._saved_connection()
+        if not conn:
+            return
+        try:
+            note = self.backend.set_search_out(conn, mount_dir, out)
+        except BackendError as e:
+            show_error(self, e, "KDE's file search")
+            return
+        self._fill_table()
+        what = mount_dir or f"All mounts of '{conn.name}'"
+        self.statusBar().showMessage(
+            (f"{what}: kept out of KDE's file search. " if out
+             else f"{what}: KDE's file search may look there again. ") + note, 10000)
 
     def clone_mount(self):
         """A new mount that starts as a copy of the selected one (like cloning a rule)."""
@@ -2869,6 +2929,7 @@ class MainWindow(QMainWindow):
                 pending = self.crypt_secrets.get(conn.name, {}).get(dlg.result_copy_from)
                 self._keep_secret(conn.name, new.dir,
                                   pending or ("", "", dlg.result_copy_from))
+            self.backend.copy_search(m.dir, new.dir)
             self._fill_table()
             self.statusBar().showMessage(f"Cloned to {new.dir}: Apply changes to mount it.",
                                          6000)
@@ -2888,6 +2949,7 @@ class MainWindow(QMainWindow):
             new.disabled, new.server_disabled = m.disabled, m.server_disabled
             mounts = self.desired.setdefault(conn.name, [])
             mounts[:] = [new if x.dir == m.dir else x for x in mounts]
+            self.backend.copy_search(m.dir, new.dir)
             self._keep_secret(conn.name, new.dir, dlg.result_secret)
             self._fill_table()
 
@@ -2942,6 +3004,8 @@ class MainWindow(QMainWindow):
             self.act_startup_conn.setText("Mount none at startup" if all(m.startup for m in mounts)
                                           else "Mount all at startup")
             menu.addAction(self.act_startup_conn)
+        if self._search_action(self.act_search_conn):
+            menu.addAction(self.act_search_conn)
         menu.addSeparator()
         menu.addAction(self.act_remove_conn)
         return menu
